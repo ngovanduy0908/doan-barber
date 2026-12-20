@@ -1,0 +1,60 @@
+import {
+  BarChart3,
+  CalendarClock,
+  CalendarRange,
+  LayoutDashboard,
+  Receipt,
+  Scissors,
+  Settings,
+  Store,
+  UserRound,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+
+export type NavItem = {
+  title: string;
+  href: string;
+  icon: LucideIcon;
+  /** Chưa làm thì hiện nhãn "Sắp có" và không bấm được */
+  soon?: boolean;
+};
+
+export type NavGroup = { label: string; items: NavItem[] };
+
+// Menu bên trái, chia nhóm theo nghiệp vụ của tiệm
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    label: "Vận hành",
+    items: [
+      { title: "Tổng quan", href: "/", icon: LayoutDashboard },
+      { title: "Lịch hẹn", href: "/appointments", icon: CalendarClock, soon: true },
+      { title: "Thu ngân", href: "/pos", icon: Receipt, soon: true },
+      { title: "Khách hàng", href: "/customers", icon: UserRound, soon: true },
+    ],
+  },
+  {
+    label: "Nhân sự",
+    items: [
+      { title: "Nhân viên", href: "/staff", icon: Users },
+      { title: "Ca làm & điều động", href: "/shifts", icon: CalendarRange, soon: true },
+    ],
+  },
+  {
+    label: "Cửa hàng",
+    items: [
+      { title: "Dịch vụ & giá", href: "/services", icon: Scissors, soon: true },
+      { title: "Chi nhánh", href: "/branches", icon: Store, soon: true },
+      { title: "Báo cáo", href: "/reports", icon: BarChart3, soon: true },
+      { title: "Cài đặt", href: "/settings", icon: Settings, soon: true },
+    ],
+  },
+];
+
+export function findNavItem(pathname: string): NavItem | undefined {
+  const all = NAV_GROUPS.flatMap((g) => g.items);
+  return (
+    all.find((i) => i.href === pathname) ??
+    all.filter((i) => i.href !== "/" && pathname.startsWith(i.href)).sort((a, b) => b.href.length - a.href.length)[0]
+  );
+}

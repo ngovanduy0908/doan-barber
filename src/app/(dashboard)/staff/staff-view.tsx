@@ -1,0 +1,514 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { motion } from "motion/react";
+import {
+  CalendarRange,
+  KeyRound,
+  Lock,
+  LockOpen,
+  Mail,
+  MoreHorizontal,
+  Pencil,
+  Phone,
+  Plus,
+  Scissors,
+  Search,
+  ShowerHead,
+  Sparkles,
+  UserRoundX,
+  Users,
+  X,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { SimpleSelect } from "@/components/ui/simple-select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+import { formatDateTime, formatPhone } from "@/lib/format";
+import { POSITION_LABEL, ROLE_LABEL } from "@/lib/labels";
+import type { Position, Role } from "@/generated/prisma/enums";
+import { PositionBadge, RoleBadge, StaffAvatar, StatusBadge } from "./staff-badges";
+import { StaffFormSheet } from "./staff-form-sheet";
+import type { BranchOption, StaffRow } from "./types";
+
+type StatusFilter = "all" | "active" | "locked";
+type ConfirmAction = { kind: "lock" | "unlock" | "reset"; staff: StaffRow } | null;
+
+const ALL = "all";
+
+export function StaffView({ staff, branches }: { staff: StaffRow[]; branches: BranchOption[] }) {
+  // ── Bộ lọc ──
+  const [q, setQ] = useState("");
+  const [branch, setBranch] = useState(ALL);
+  const [position, setPosition] = useState(ALL);
+  const [role, setRole] = useState(ALL);
+  const [status, setStatus] = useState<StatusFilter>("all");
+
+  // ── Form thêm / sửa, hộp xác nhận ──
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<StaffRow | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmAction>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const people = staff.filter((s) => !s.isSystemAdmin);
+  const stats = [
+    { key: ALL, label: "Tổng nhân viên", value: people.filter((s) => s.isActive).length, icon: Users, tone: "text-foreground" },
+    { key: "MAIN_BARBER", label: "Thợ chính", value: countPos(people, "MAIN_BARBER"), icon: Scissors, tone: "text-amber-600" },
+    { key: "ASSISTANT_BARBER", label: "Thợ phụ", value: countPos(people, "ASSISTANT_BARBER"), icon: Sparkles, tone: "text-sky-600" },
+    { key: "SHAMPOO", label: "Thợ gội", value: countPos(people, "SHAMPOO"), icon: ShowerHead, tone: "text-teal-600" },
+    { key: "locked", label: "Đã khóa", value: people.filter((s) => !s.isActive).length, icon: UserRoundX, tone: "text-red-600" },
+  ];
+
+  const filtered = useMemo(() => {
+    const term = normalize(q);
+    return staff.filter((s) => {
+      if (term) {
+        const hay = normalize(`${s.fullName} ${s.phone ?? ""} ${s.email ?? ""}`);
+        if (!hay.includes(term) && !(s.phone ?? "").includes(q.replace(/\D/g, "") || "␀")) return false;
+      }
+      if (branch !== ALL && s.homeBranch?.id !== branch) return false;
+      if (position !== ALL && s.position !== position) return false;
+      if (role !== ALL && s.role !== role) return false;
+      if (status === "active" && !s.isActive) return false;
+      if (status === "locked" && s.isActive) return false;
+      return true;
+    });
+  }, [staff, q, branch, position, role, status]);
+
+  const hasFilter = q || branch !== ALL || position !== ALL || role !== ALL || status !== "all";
+  const clearFilters = () => {
+    setQ("");
+    setBranch(ALL);
+    setPosition(ALL);
+    setRole(ALL);
+    setStatus("all");
+  };
+
+  const openAdd = () => {
+    setEditing(null);
+    setFormOpen(true);
+  };
+  const openEdit = (s: StaffRow) => {
+    setEditing(s);
+    setFormOpen(true);
+  };
+
+  return (
+    <div className="flex flex-col gap-6 p-4 sm:p-6">
+      {/* ── Tiêu đề ── */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Nhân viên</h1>
+          <p className="text-muted-foreground">Quản lý thợ, thu ngân, quản lý ở tất cả chi nhánh.</p>
+        </div>
+        <Button onClick={openAdd} className="h-10 gap-2 px-4 shadow-sm shadow-primary/30">
+          <Plus className="size-4" /> Thêm nhân viên
+        </Button>
+      </div>
+
+      {notice && (
+        <motion.div
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex items-start justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm"
+        >
+          <span>{notice}</span>
+          <button onClick={() => setNotice(null)} aria-label="Đóng" className="text-muted-foreground hover:text-foreground">
+            <X className="size-4" />
+          </button>
+        </motion.div>
+      )}
+
+      {/* ── Thẻ thống kê (bấm để lọc nhanh) ── */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
+        {stats.map((s, i) => {
+          const selected =
+            (s.key === "locked" && status === "locked") ||
+            (s.key !== ALL && s.key !== "locked" && position === s.key) ||
+            (s.key === ALL && !hasFilter);
+          return (
+            <motion.button
+              key={s.key}
+              type="button"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.05, duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+              whileHover={{ y: -2 }}
+              onClick={() => {
+                clearFilters();
+                if (s.key === "locked") setStatus("locked");
+                else if (s.key !== ALL) setPosition(s.key);
+              }}
+              className={cn(
+                "group relative overflow-hidden rounded-xl border bg-card p-4 text-left shadow-xs transition-colors hover:border-primary/50",
+                selected && "border-primary ring-2 ring-primary/20",
+                i === 0 && "col-span-2 lg:col-span-1",
+              )}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-muted-foreground">{s.label}</span>
+                <s.icon className={cn("size-4", s.tone)} />
+              </div>
+              <div className="mt-2 text-3xl font-semibold tabular-nums">{s.value}</div>
+              <span className="absolute inset-x-0 bottom-0 h-0.5 origin-left scale-x-0 bg-primary transition-transform group-hover:scale-x-100" />
+            </motion.button>
+          );
+        })}
+      </div>
+
+      {/* ── Thanh lọc ── */}
+      <Card className="gap-0 overflow-hidden p-0">
+        <div className="flex flex-col gap-3 border-b p-3 sm:p-4 lg:flex-row lg:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Tìm theo tên, số điện thoại, email…"
+              className="h-9 pl-9"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:flex">
+            <SimpleSelect
+              value={branch}
+              onValueChange={setBranch}
+              className="h-9 lg:w-48"
+              options={[{ value: ALL, label: "Tất cả chi nhánh" }, ...branches.map((b) => ({ value: b.id, label: b.name }))]}
+            />
+            <SimpleSelect
+              value={position}
+              onValueChange={setPosition}
+              className="h-9 lg:w-40"
+              options={[
+                { value: ALL, label: "Mọi chức danh" },
+                ...(Object.keys(POSITION_LABEL) as Position[]).map((p) => ({ value: p, label: POSITION_LABEL[p] })),
+              ]}
+            />
+            <SimpleSelect
+              value={role}
+              onValueChange={setRole}
+              className="col-span-2 h-9 sm:col-span-1 lg:w-40"
+              options={[
+                { value: ALL, label: "Mọi quyền" },
+                ...(Object.keys(ROLE_LABEL) as Role[]).map((r) => ({ value: r, label: ROLE_LABEL[r] })),
+              ]}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4">
+          <Tabs value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
+            <TabsList>
+              <TabsTrigger value="all">Tất cả</TabsTrigger>
+              <TabsTrigger value="active">Đang làm</TabsTrigger>
+              <TabsTrigger value="locked">Đã khóa</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <div className="flex items-center gap-3 text-sm text-muted-foreground">
+            <span>
+              <b className="text-foreground tabular-nums">{filtered.length}</b> / {staff.length} người
+            </span>
+            {hasFilter && (
+              <Button variant="ghost" size="sm" onClick={clearFilters} className="h-7 gap-1">
+                <X className="size-3.5" /> Xóa lọc
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {filtered.length === 0 ? (
+          <EmptyState onClear={clearFilters} onAdd={openAdd} filtered={!!hasFilter} />
+        ) : (
+          <>
+            {/* Máy tính: dạng bảng */}
+            <div className="hidden md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead className="pl-4">Nhân viên</TableHead>
+                    <TableHead>Liên hệ</TableHead>
+                    <TableHead>Chức danh</TableHead>
+                    <TableHead>Quyền</TableHead>
+                    <TableHead>Chi nhánh gốc</TableHead>
+                    <TableHead>Trạng thái</TableHead>
+                    <TableHead className="hidden 2xl:table-cell">Đăng nhập gần nhất</TableHead>
+                    <TableHead className="w-12 pr-4" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filtered.map((s, i) => (
+                    <TableRow
+                      key={s.id}
+                      className={cn("animate-in fade-in-0 slide-in-from-bottom-1 fill-mode-both", !s.isActive && "opacity-60")}
+                      style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}
+                    >
+                      <TableCell className="pl-4">
+                        <div className="flex items-center gap-3">
+                          <StaffAvatar name={s.fullName} position={s.position} isSystemAdmin={s.isSystemAdmin} />
+                          <div className="min-w-0">
+                            <p className="truncate font-medium">{s.fullName}</p>
+                            {s.isSystemAdmin && <p className="text-xs text-muted-foreground">Tài khoản hệ thống</p>}
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <ContactLines staff={s} />
+                      </TableCell>
+                      <TableCell>
+                        <PositionBadge position={s.position} level={s.level} />
+                      </TableCell>
+                      <TableCell>
+                        <RoleBadge role={s.role} isSystemAdmin={s.isSystemAdmin} />
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        {s.homeBranch?.name ?? <span className="text-muted-foreground">Toàn chuỗi</span>}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge isActive={s.isActive} mustChangePassword={s.mustChangePassword} />
+                      </TableCell>
+                      <TableCell className="hidden text-sm text-muted-foreground 2xl:table-cell">
+                        {s.lastLoginAt ? formatDateTime(s.lastLoginAt) : "Chưa đăng nhập"}
+                      </TableCell>
+                      <TableCell className="pr-4 text-right">
+                        <RowActions staff={s} onEdit={openEdit} onConfirm={setConfirm} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+
+            {/* Điện thoại: dạng thẻ */}
+            <ul className="divide-y md:hidden">
+              {filtered.map((s) => (
+                <li key={s.id} className={cn("flex items-start gap-3 p-3", !s.isActive && "opacity-60")}>
+                  <StaffAvatar name={s.fullName} position={s.position} isSystemAdmin={s.isSystemAdmin} className="mt-0.5 size-10" />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="truncate font-medium">{s.fullName}</p>
+                      <RowActions staff={s} onEdit={openEdit} onConfirm={setConfirm} />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <PositionBadge position={s.position} level={s.level} />
+                      <RoleBadge role={s.role} isSystemAdmin={s.isSystemAdmin} />
+                    </div>
+                    <ContactLines staff={s} />
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span>{s.homeBranch?.name ?? "Toàn chuỗi"}</span>
+                      <StatusBadge isActive={s.isActive} />
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Card>
+
+      <StaffFormSheet
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        staff={editing}
+        branches={branches}
+        onSubmitted={(msg) => setNotice(msg)}
+      />
+
+      <ConfirmDialog
+        action={confirm}
+        onClose={() => setConfirm(null)}
+        onConfirm={(a) => {
+          setConfirm(null);
+          setNotice(
+            `Giao diện mẫu: thao tác "${a.kind === "reset" ? "đặt lại mật khẩu" : a.kind === "lock" ? "khóa tài khoản" : "mở khóa"}" cho ${a.staff.fullName} sẽ hoạt động khi nối với database ở bước tiếp theo.`,
+          );
+        }}
+      />
+    </div>
+  );
+}
+
+// ───────────────────────── Thành phần nhỏ ─────────────────────────
+
+function ContactLines({ staff }: { staff: StaffRow }) {
+  return (
+    <div className="space-y-0.5 text-sm">
+      {staff.phone && (
+        <a href={`tel:${staff.phone}`} className="flex items-center gap-1.5 hover:text-primary">
+          <Phone className="size-3.5 text-muted-foreground" />
+          <span className="tabular-nums">{formatPhone(staff.phone)}</span>
+        </a>
+      )}
+      {staff.email && (
+        <a href={`mailto:${staff.email}`} className="flex items-center gap-1.5 text-muted-foreground hover:text-primary">
+          <Mail className="size-3.5" />
+          <span className="truncate">{staff.email}</span>
+        </a>
+      )}
+    </div>
+  );
+}
+
+function RowActions({
+  staff,
+  onEdit,
+  onConfirm,
+}: {
+  staff: StaffRow;
+  onEdit: (s: StaffRow) => void;
+  onConfirm: (a: ConfirmAction) => void;
+}) {
+  const locked = staff.isSystemAdmin;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button variant="ghost" size="icon" className="size-8" aria-label={`Thao tác với ${staff.fullName}`}>
+            <MoreHorizontal className="size-4" />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end" className="w-56">
+        {locked ? (
+          <DropdownMenuItem disabled>
+            <Lock /> Tài khoản hệ thống (sửa trong .env)
+          </DropdownMenuItem>
+        ) : (
+          <>
+            <DropdownMenuItem onClick={() => onEdit(staff)}>
+              <Pencil /> Sửa thông tin
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onConfirm({ kind: "reset", staff })}>
+              <KeyRound /> Đặt lại mật khẩu
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled>
+              <CalendarRange /> Xếp ca / điều động (sắp có)
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            {staff.isActive ? (
+              <DropdownMenuItem variant="destructive" onClick={() => onConfirm({ kind: "lock", staff })}>
+                <Lock /> Khóa tài khoản
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem onClick={() => onConfirm({ kind: "unlock", staff })}>
+                <LockOpen /> Mở khóa tài khoản
+              </DropdownMenuItem>
+            )}
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function ConfirmDialog({
+  action,
+  onClose,
+  onConfirm,
+}: {
+  action: ConfirmAction;
+  onClose: () => void;
+  onConfirm: (a: NonNullable<ConfirmAction>) => void;
+}) {
+  const copy = action
+    ? {
+        lock: {
+          title: `Khóa tài khoản ${action.staff.fullName}?`,
+          desc: "Người này sẽ bị đăng xuất và không đăng nhập được nữa. Lịch sử làm việc, hoa hồng vẫn được giữ nguyên. Có thể mở khóa lại bất cứ lúc nào.",
+          cta: "Khóa tài khoản",
+          destructive: true,
+        },
+        unlock: {
+          title: `Mở khóa ${action.staff.fullName}?`,
+          desc: "Người này sẽ đăng nhập lại được với mật khẩu hiện tại.",
+          cta: "Mở khóa",
+          destructive: false,
+        },
+        reset: {
+          title: `Đặt lại mật khẩu cho ${action.staff.fullName}?`,
+          desc: "Hệ thống sẽ tạo một mật khẩu tạm để anh/chị gửi cho nhân viên. Lần đăng nhập tới họ bắt buộc phải đổi mật khẩu mới.",
+          cta: "Tạo mật khẩu tạm",
+          destructive: false,
+        },
+      }[action.kind]
+    : null;
+
+  return (
+    <Dialog open={!!action} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        {copy && action && (
+          <>
+            <DialogHeader>
+              <DialogTitle>{copy.title}</DialogTitle>
+              <DialogDescription>{copy.desc}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <DialogClose render={<Button variant="outline">Hủy</Button>} />
+              <Button variant={copy.destructive ? "destructive" : "default"} onClick={() => onConfirm(action)}>
+                {copy.cta}
+              </Button>
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EmptyState({ filtered, onClear, onAdd }: { filtered: boolean; onClear: () => void; onAdd: () => void }) {
+  return (
+    <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
+      <div className="grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary">
+        <Users className="size-7" />
+      </div>
+      <p className="font-medium">{filtered ? "Không có nhân viên nào khớp bộ lọc" : "Chưa có nhân viên nào"}</p>
+      <p className="max-w-sm text-sm text-muted-foreground">
+        {filtered ? "Thử đổi từ khóa hoặc bỏ bớt điều kiện lọc." : "Thêm thợ, thu ngân, quản lý để bắt đầu xếp ca và tính hoa hồng."}
+      </p>
+      {filtered ? (
+        <Button variant="outline" onClick={onClear}>
+          Xóa bộ lọc
+        </Button>
+      ) : (
+        <Button onClick={onAdd}>
+          <Plus className="size-4" /> Thêm nhân viên
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// ───────────────────────── Tiện ích ─────────────────────────
+
+function countPos(list: StaffRow[], p: Position) {
+  return list.filter((s) => s.isActive && s.position === p).length;
+}
+
+// Bỏ dấu để tìm "tuan" ra "Tuấn"
+function normalize(s: string) {
+  return s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .trim();
+}
