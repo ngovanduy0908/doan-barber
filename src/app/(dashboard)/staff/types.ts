@@ -18,3 +18,6 @@ export type StaffRow = {
 };
 
 export type BranchOption = { id: string; name: string };
+
+// Người đang xem trang (để giao diện ẩn các nút không có quyền)
+export type Viewer = { id: string; role: Role; homeBranchId: string | null };

@@ -31,7 +31,11 @@ async function ensureSystemAdmin() {
 
   const existing = await prisma.user.findFirst({ where: { isSystemAdmin: true } });
   if (existing) {
-    await prisma.user.update({ where: { id: existing.id }, data });
+    // Chạy lại seed = cứu hộ admin: đặt lại mật khẩu theo .env, gỡ khóa đăng nhập, đăng xuất phiên cũ
+    await prisma.user.update({
+      where: { id: existing.id },
+      data: { ...data, failedLoginCount: 0, loginLockedUntil: null, sessionVersion: { increment: 1 } },
+    });
     console.log("✔ Đã cập nhật tài khoản admin theo .env");
   } else {
     await prisma.user.create({ data });

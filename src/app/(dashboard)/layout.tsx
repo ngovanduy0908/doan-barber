@@ -3,6 +3,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AppSidebar } from "@/components/dashboard/app-sidebar";
 import { NavUser } from "@/components/dashboard/nav-user";
+import { SidebarNav } from "@/components/dashboard/sidebar-nav";
 import { SiteHeader } from "@/components/dashboard/site-header";
 import { getCurrentUser } from "@/lib/auth";
 import { formatPhone } from "@/lib/format";
@@ -13,6 +14,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <SidebarProvider>
       <AppSidebar
+        nav={
+          <Suspense fallback={<SidebarNav />}>
+            <RoleNav />
+          </Suspense>
+        }
         footer={
           <Suspense fallback={<Skeleton className="h-12 w-full bg-sidebar-accent" />}>
             <SidebarUser />
@@ -25,6 +31,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </SidebarInset>
     </SidebarProvider>
   );
+}
+
+async function RoleNav() {
+  const user = await getCurrentUser();
+  return <SidebarNav role={user.role} />;
 }
 
 async function SidebarUser() {

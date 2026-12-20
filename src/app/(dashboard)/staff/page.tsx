@@ -3,7 +3,8 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { Skeleton } from "@/components/ui/skeleton";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireRole } from "@/lib/auth";
+import { STAFF_MANAGER_ROLES } from "@/lib/permissions";
 import { StaffView } from "./staff-view";
 import type { StaffRow } from "./types";
 
@@ -19,10 +20,13 @@ export default function StaffPage() {
 
 async function StaffData() {
   await connection();
-  await getCurrentUser();
+  // Chỉ Admin và Quản lý được vào; Quản lý chỉ thấy chi nhánh của mình
+  const viewer = await requireRole(STAFF_MANAGER_ROLES);
+  const branchScope = viewer.role === "ADMIN" ? {} : { homeBranchId: viewer.homeBranchId ?? "__none__" };
 
   const [users, branches] = await Promise.all([
     prisma.user.findMany({
+      where: branchScope,
       orderBy: [{ isSystemAdmin: "desc" }, { isActive: "desc" }, { createdAt: "asc" }],
       select: {
         id: true,
@@ -40,7 +44,9 @@ async function StaffData() {
         homeBranch: { select: { id: true, name: true } },
       },
     }),
-    prisma.branch.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
+    prisma.branch.findMany({
+      where: { isActive: true, ...(viewer.role === "ADMIN" ? {} : { id: viewer.homeBranchId ?? "__none__" }) },
+      orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
   ]);
 
   const rows: StaffRow[] = users.map((u) => ({
@@ -49,7 +55,13 @@ async function StaffData() {
     createdAt: u.createdAt.toISOString(),
   }));
 
-  return <StaffView staff={rows} branches={branches} />;
+  return (
+    <StaffView
+      staff={rows}
+      branches={branches}
+      viewer={{ id: viewer.id, role: viewer.role, homeBranchId: viewer.homeBranchId }}
+    />
+  );
 }
 
 function StaffSkeleton() {

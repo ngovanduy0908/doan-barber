@@ -9,6 +9,8 @@ export const SESSION_DAYS = 7;
 export type SessionPayload = {
   userId: string;
   role: Role;
+  /** Khớp với User.sessionVersion; lệch là phiên đã bị thu hồi */
+  ver: number;
 };
 
 function secretKey() {
@@ -30,7 +32,11 @@ export async function verifySession(token: string | undefined): Promise<SessionP
   try {
     const { payload } = await jwtVerify(token, secretKey(), { algorithms: ["HS256"] });
     if (typeof payload.userId !== "string" || typeof payload.role !== "string") return null;
-    return { userId: payload.userId, role: payload.role as SessionPayload["role"] };
+    return {
+      userId: payload.userId,
+      role: payload.role as SessionPayload["role"],
+      ver: typeof payload.ver === "number" ? payload.ver : -1,
+    };
   } catch {
     return null;
   }

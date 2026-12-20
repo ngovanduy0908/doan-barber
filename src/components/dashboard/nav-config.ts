@@ -11,6 +11,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import type { Role } from "@/generated/prisma/enums";
 
 export type NavItem = {
   title: string;
@@ -18,6 +19,8 @@ export type NavItem = {
   icon: LucideIcon;
   /** Chưa làm thì hiện nhãn "Sắp có" và không bấm được */
   soon?: boolean;
+  /** Chỉ hiện cho các quyền này (bỏ trống = ai cũng thấy) */
+  roles?: Role[];
 };
 
 export type NavGroup = { label: string; items: NavItem[] };
@@ -36,7 +39,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Nhân sự",
     items: [
-      { title: "Nhân viên", href: "/staff", icon: Users },
+      { title: "Nhân viên", href: "/staff", icon: Users, roles: ["ADMIN", "MANAGER"] },
       { title: "Ca làm & điều động", href: "/shifts", icon: CalendarRange, soon: true },
     ],
   },

@@ -1,9 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { motion } from "motion/react";
 import {
+  AlertCircle,
   CalendarRange,
+  Check,
+  CheckCircle2,
+  Copy,
+  Loader2,
   KeyRound,
   Lock,
   LockOpen,
@@ -45,17 +50,20 @@ import {
 import { cn } from "@/lib/utils";
 import { formatDateTime, formatPhone } from "@/lib/format";
 import { POSITION_LABEL, ROLE_LABEL } from "@/lib/labels";
+import { assignableRoles, canManage } from "@/lib/permissions";
 import type { Position, Role } from "@/generated/prisma/enums";
+import { resetStaffPassword, setStaffActive } from "./actions";
 import { PositionBadge, RoleBadge, StaffAvatar, StatusBadge } from "./staff-badges";
 import { StaffFormSheet } from "./staff-form-sheet";
-import type { BranchOption, StaffRow } from "./types";
+import type { BranchOption, StaffRow, Viewer } from "./types";
 
 type StatusFilter = "all" | "active" | "locked";
 type ConfirmAction = { kind: "lock" | "unlock" | "reset"; staff: StaffRow } | null;
+type Notice = { tone: "success" | "error"; text: string } | null;
 
 const ALL = "all";
 
-export function StaffView({ staff, branches }: { staff: StaffRow[]; branches: BranchOption[] }) {
+export function StaffView({ staff, branches, viewer }: { staff: StaffRow[]; branches: BranchOption[]; viewer: Viewer }) {
   // ── Bộ lọc ──
   const [q, setQ] = useState("");
   const [branch, setBranch] = useState(ALL);
@@ -67,7 +75,27 @@ export function StaffView({ staff, branches }: { staff: StaffRow[]; branches: Br
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<StaffRow | null>(null);
   const [confirm, setConfirm] = useState<ConfirmAction>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [newPassword, setNewPassword] = useState<{ fullName: string; password: string } | null>(null);
+  const [pending, startTransition] = useTransition();
+  const roles = assignableRoles(viewer);
+  const isAdmin = viewer.role === "ADMIN";
+
+  // Chạy thao tác khóa / mở khóa / đặt lại mật khẩu trên server
+  function runConfirm(a: NonNullable<ConfirmAction>) {
+    startTransition(async () => {
+      if (a.kind === "reset") {
+        const r = await resetStaffPassword(a.staff.id);
+        setConfirm(null);
+        if (r.ok && r.data) setNewPassword(r.data);
+        else if (!r.ok) setNotice({ tone: "error", text: r.error });
+        return;
+      }
+      const r = await setStaffActive(a.staff.id, a.kind === "unlock");
+      setConfirm(null);
+      setNotice(r.ok ? { tone: "success", text: r.message } : { tone: "error", text: r.error });
+    });
+  }
 
   const people = staff.filter((s) => !s.isSystemAdmin);
   const stats = [
@@ -118,7 +146,9 @@ export function StaffView({ staff, branches }: { staff: StaffRow[]; branches: Br
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Nhân viên</h1>
-          <p className="text-muted-foreground">Quản lý thợ, thu ngân, quản lý ở tất cả chi nhánh.</p>
+          <p className="text-muted-foreground">
+            {isAdmin ? "Quản lý thợ, thu ngân, quản lý ở tất cả chi nhánh." : `Nhân viên chi nhánh ${branches[0]?.name ?? "của bạn"}.`}
+          </p>
         </div>
         <Button onClick={openAdd} className="h-10 gap-2 px-4 shadow-sm shadow-primary/30">
           <Plus className="size-4" /> Thêm nhân viên
@@ -129,9 +159,16 @@ export function StaffView({ staff, branches }: { staff: StaffRow[]; branches: Br
         <motion.div
           initial={{ opacity: 0, y: -6 }}
           animate={{ opacity: 1, y: 0 }}
-          className="flex items-start justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm"
+          role="status"
+          className={cn(
+            "flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm",
+            notice.tone === "success" ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-red-300 bg-red-50 text-red-900",
+          )}
         >
-          <span>{notice}</span>
+          <span className="flex items-center gap-2">
+            {notice.tone === "success" ? <CheckCircle2 className="size-4 shrink-0" /> : <AlertCircle className="size-4 shrink-0" />}
+            {notice.text}
+          </span>
           <button onClick={() => setNotice(null)} aria-label="Đóng" className="text-muted-foreground hover:text-foreground">
             <X className="size-4" />
           </button>
@@ -289,7 +326,7 @@ export function StaffView({ staff, branches }: { staff: StaffRow[]; branches: Br
                         {s.lastLoginAt ? formatDateTime(s.lastLoginAt) : "Chưa đăng nhập"}
                       </TableCell>
                       <TableCell className="pr-4 text-right">
-                        <RowActions staff={s} onEdit={openEdit} onConfirm={setConfirm} />
+                        <RowActions staff={s} viewer={viewer} onEdit={openEdit} onConfirm={setConfirm} />
                       </TableCell>
                     </TableRow>
                   ))}
@@ -305,7 +342,7 @@ export function StaffView({ staff, branches }: { staff: StaffRow[]; branches: Br
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex items-start justify-between gap-2">
                       <p className="truncate font-medium">{s.fullName}</p>
-                      <RowActions staff={s} onEdit={openEdit} onConfirm={setConfirm} />
+                      <RowActions staff={s} viewer={viewer} onEdit={openEdit} onConfirm={setConfirm} />
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       <PositionBadge position={s.position} level={s.level} />
@@ -329,19 +366,13 @@ export function StaffView({ staff, branches }: { staff: StaffRow[]; branches: Br
         onOpenChange={setFormOpen}
         staff={editing}
         branches={branches}
-        onSubmitted={(msg) => setNotice(msg)}
+        roles={roles}
+        onSaved={(msg) => setNotice({ tone: "success", text: msg })}
       />
 
-      <ConfirmDialog
-        action={confirm}
-        onClose={() => setConfirm(null)}
-        onConfirm={(a) => {
-          setConfirm(null);
-          setNotice(
-            `Giao diện mẫu: thao tác "${a.kind === "reset" ? "đặt lại mật khẩu" : a.kind === "lock" ? "khóa tài khoản" : "mở khóa"}" cho ${a.staff.fullName} sẽ hoạt động khi nối với database ở bước tiếp theo.`,
-          );
-        }}
-      />
+      <ConfirmDialog action={confirm} pending={pending} onClose={() => setConfirm(null)} onConfirm={runConfirm} />
+
+      <NewPasswordDialog result={newPassword} onClose={() => setNewPassword(null)} />
     </div>
   );
 }
@@ -369,14 +400,21 @@ function ContactLines({ staff }: { staff: StaffRow }) {
 
 function RowActions({
   staff,
+  viewer,
   onEdit,
   onConfirm,
 }: {
   staff: StaffRow;
+  viewer: Viewer;
   onEdit: (s: StaffRow) => void;
   onConfirm: (a: ConfirmAction) => void;
 }) {
-  const locked = staff.isSystemAdmin;
+  const locked = !canManage(viewer, { ...staff, homeBranchId: staff.homeBranch?.id ?? null });
+  const reason = staff.isSystemAdmin
+    ? "Tài khoản hệ thống (sửa trong .env)"
+    : staff.id === viewer.id
+      ? "Đây là tài khoản của bạn"
+      : "Không có quyền thao tác";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -389,7 +427,7 @@ function RowActions({
       <DropdownMenuContent align="end" className="w-56">
         {locked ? (
           <DropdownMenuItem disabled>
-            <Lock /> Tài khoản hệ thống (sửa trong .env)
+            <Lock /> {reason}
           </DropdownMenuItem>
         ) : (
           <>
@@ -421,10 +459,12 @@ function RowActions({
 
 function ConfirmDialog({
   action,
+  pending,
   onClose,
   onConfirm,
 }: {
   action: ConfirmAction;
+  pending: boolean;
   onClose: () => void;
   onConfirm: (a: NonNullable<ConfirmAction>) => void;
 }) {
@@ -461,10 +501,50 @@ function ConfirmDialog({
               <DialogDescription>{copy.desc}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <DialogClose render={<Button variant="outline">Hủy</Button>} />
-              <Button variant={copy.destructive ? "destructive" : "default"} onClick={() => onConfirm(action)}>
+              <DialogClose render={<Button variant="outline" disabled={pending}>Hủy</Button>} />
+              <Button variant={copy.destructive ? "destructive" : "default"} disabled={pending} onClick={() => onConfirm(action)}>
+                {pending && <Loader2 className="size-4 animate-spin" />}
                 {copy.cta}
               </Button>
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// Hiện mật khẩu tạm vừa tạo (chỉ hiện 1 lần, đóng là mất)
+function NewPasswordDialog({ result, onClose }: { result: { fullName: string; password: string } | null; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Dialog open={!!result} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        {result && (
+          <>
+            <DialogHeader>
+              <DialogTitle>Mật khẩu tạm mới của {result.fullName}</DialogTitle>
+              <DialogDescription>
+                Gửi mật khẩu này cho nhân viên. Mật khẩu chỉ hiện <b>một lần</b>. Lần đăng nhập tới họ phải đặt mật khẩu riêng. Các thiết bị đang đăng nhập bằng mật khẩu cũ đã bị đăng xuất.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-dashed border-primary/50 bg-primary/5 px-5 py-4">
+              <span className="font-mono text-3xl font-semibold tracking-[0.35em]">{result.password}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(result.password);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1500);
+                }}
+              >
+                {copied ? <Check className="size-4 text-emerald-600" /> : <Copy className="size-4" />}
+                {copied ? "Đã chép" : "Sao chép"}
+              </Button>
+            </div>
+            <DialogFooter>
+              <DialogClose render={<Button>Xong</Button>} />
             </DialogFooter>
           </>
         )}

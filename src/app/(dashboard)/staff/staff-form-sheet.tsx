@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Check, Copy, Eye, EyeOff, Info, RefreshCw } from "lucide-react";
+import { useState, useTransition } from "react";
+import { AlertCircle, AlertTriangle, Check, Copy, Eye, EyeOff, Info, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,12 +12,12 @@ import { cn } from "@/lib/utils";
 import { isEmail, normalizePhone } from "@/lib/phone";
 import { POSITION_LABEL, ROLE_LABEL } from "@/lib/labels";
 import type { Position, Role } from "@/generated/prisma/enums";
+import { createStaff, updateStaff } from "./actions";
 import { PositionBadge, StaffAvatar } from "./staff-badges";
 import type { BranchOption, StaffRow } from "./types";
 
-// Quyền được chọn trong form (ADMIN là tài khoản cố định trong .env, không tạo ở đây)
-const ROLE_OPTIONS: Exclude<Role, "ADMIN">[] = ["STAFF", "CASHIER", "MANAGER"];
-const ROLE_HINT: Record<Exclude<Role, "ADMIN">, string> = {
+type AssignableRole = Exclude<Role, "ADMIN">;
+const ROLE_HINT: Record<AssignableRole, string> = {
   STAFF: "Xem lịch, ca làm và hoa hồng của chính mình.",
   CASHIER: "Tính tiền, tạo hóa đơn, quản lý khách tại chi nhánh.",
   MANAGER: "Quản lý nhân viên, ca làm, báo cáo của chi nhánh.",
@@ -30,10 +30,11 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   staff: StaffRow | null; // null = thêm mới
   branches: BranchOption[];
-  onSubmitted: (message: string) => void;
+  roles: AssignableRole[]; // quyền người đang dùng được phép gán (ADMIN là tài khoản cố định trong .env)
+  onSaved: (message: string) => void;
 };
 
-export function StaffFormSheet({ open, onOpenChange, staff, branches, onSubmitted }: Props) {
+export function StaffFormSheet({ open, onOpenChange, staff, branches, roles, onSaved }: Props) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full gap-0 p-0 data-[side=right]:sm:max-w-lg">
@@ -42,10 +43,11 @@ export function StaffFormSheet({ open, onOpenChange, staff, branches, onSubmitte
             key={staff?.id ?? "new"}
             staff={staff}
             branches={branches}
+            roles={roles}
             onCancel={() => onOpenChange(false)}
             onDone={(msg) => {
               onOpenChange(false);
-              onSubmitted(msg);
+              onSaved(msg);
             }}
           />
         )}
@@ -57,11 +59,13 @@ export function StaffFormSheet({ open, onOpenChange, staff, branches, onSubmitte
 function StaffForm({
   staff,
   branches,
+  roles,
   onCancel,
   onDone,
 }: {
   staff: StaffRow | null;
   branches: BranchOption[];
+  roles: AssignableRole[];
   onCancel: () => void;
   onDone: (msg: string) => void;
 }) {
@@ -69,7 +73,7 @@ function StaffForm({
   const [fullName, setFullName] = useState(staff?.fullName ?? "");
   const [phone, setPhone] = useState(staff?.phone ?? "");
   const [email, setEmail] = useState(staff?.email ?? "");
-  const [role, setRole] = useState<string>(staff && staff.role !== "ADMIN" ? staff.role : "STAFF");
+  const [role, setRole] = useState<AssignableRole>(staff && staff.role !== "ADMIN" ? staff.role : "STAFF");
   const [position, setPosition] = useState<string>(staff?.position ?? "MAIN_BARBER");
   const [level, setLevel] = useState<string>(staff?.level ? String(staff.level) : "1");
   const [branchId, setBranchId] = useState<string>(staff?.homeBranch?.id ?? branches[0]?.id ?? "");
@@ -79,6 +83,8 @@ function StaffForm({
   const [mustChange, setMustChange] = useState(true);
   const [isActive, setIsActive] = useState(staff?.isActive ?? true);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
 
   const isBarber = BARBER_POSITIONS.includes(position as Position);
 
@@ -96,12 +102,25 @@ function StaffForm({
 
   function submit(ev: React.FormEvent) {
     ev.preventDefault();
+    setServerError(null);
     if (!validate()) return;
-    onDone(
-      isEdit
-        ? `Giao diện mẫu: đã kiểm tra hợp lệ thông tin của ${fullName}. Lưu vào database sẽ làm ở bước tiếp theo.`
-        : `Giao diện mẫu: thông tin ${fullName} hợp lệ. Lưu vào database sẽ làm ở bước tiếp theo.`,
-    );
+    const common = {
+      fullName: fullName.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+      role,
+      position: position === NONE ? null : (position as Position),
+      level: isBarber ? Number(level) : null,
+      homeBranchId: branchId,
+    };
+    startTransition(async () => {
+      const r = isEdit
+        ? await updateStaff({ ...common, id: staff.id, isActive })
+        : await createStaff({ ...common, tempPassword: password, mustChangePassword: mustChange });
+      if (r.ok) return onDone(r.message);
+      setServerError(r.error);
+      if (r.fieldErrors) setErrors(r.fieldErrors as Record<string, string>);
+    });
   }
 
   async function copyPassword() {
@@ -197,8 +216,8 @@ function StaffForm({
 
           <div className="space-y-2">
             <Label>Quyền trên hệ thống</Label>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {ROLE_OPTIONS.map((r) => (
+            <div className={cn("grid gap-2", roles.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+              {roles.map((r) => (
                 <button
                   key={r}
                   type="button"
@@ -215,6 +234,7 @@ function StaffForm({
                 </button>
               ))}
             </div>
+            {errors.role && <p className="text-xs text-destructive">{errors.role}</p>}
           </div>
         </Section>
 
@@ -262,6 +282,14 @@ function StaffForm({
               desc="Khuyên dùng: chỉ nhân viên biết mật khẩu của mình."
             />
           )}
+          {!isEdit && !mustChange && (
+            <div role="alert" className="flex gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <span>
+                Nhân viên sẽ dùng <b>mật khẩu 6 số này lâu dài</b>, kém an toàn. Người tạo cũng biết mật khẩu nên khó xác định ai đã thao tác. Chỉ nên tắt cho tài khoản dùng chung (vd máy quầy).
+              </span>
+            </div>
+          )}
           {isEdit && (
             <SwitchRow
               id="isActive"
@@ -274,12 +302,18 @@ function StaffForm({
         </Section>
       </div>
 
+      {serverError && (
+        <div role="alert" className="mx-5 mb-3 flex gap-2 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+          <AlertCircle className="mt-0.5 size-4 shrink-0" /> {serverError}
+        </div>
+      )}
       <SheetFooter className="flex-row justify-end gap-2 border-t bg-muted/30 p-4">
-        <Button type="button" variant="outline" onClick={onCancel}>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={pending}>
           Hủy
         </Button>
-        <Button type="submit" className="min-w-28">
-          {isEdit ? "Lưu thay đổi" : "Thêm nhân viên"}
+        <Button type="submit" className="min-w-28" disabled={pending}>
+          {pending && <Loader2 className="size-4 animate-spin" />}
+          {pending ? "Đang lưu…" : isEdit ? "Lưu thay đổi" : "Thêm nhân viên"}
         </Button>
       </SheetFooter>
     </form>

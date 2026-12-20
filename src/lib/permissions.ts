@@ -1,0 +1,32 @@
+// Luật phân quyền quản lý nhân viên (dùng chung cho server và giao diện)
+import type { Role } from "@/generated/prisma/enums";
+
+type Actor = { id: string; role: Role; homeBranchId: string | null };
+type Target = { id: string; role: Role; homeBranchId: string | null; isSystemAdmin: boolean };
+
+/** Ai được vào trang Nhân viên */
+export const STAFF_MANAGER_ROLES: Role[] = ["ADMIN", "MANAGER"];
+
+/** Quyền mà người này được phép gán cho người khác */
+export function assignableRoles(actor: Pick<Actor, "role">): Exclude<Role, "ADMIN">[] {
+  if (actor.role === "ADMIN") return ["STAFF", "CASHIER", "MANAGER"];
+  if (actor.role === "MANAGER") return ["STAFF", "CASHIER"];
+  return [];
+}
+
+/** Có được tạo / sửa người thuộc chi nhánh này không */
+export function canUseBranch(actor: Actor, branchId: string): boolean {
+  if (actor.role === "ADMIN") return true;
+  return actor.role === "MANAGER" && actor.homeBranchId === branchId;
+}
+
+/** Có được sửa / khóa / đặt lại mật khẩu cho người này không */
+export function canManage(actor: Actor, target: Target): boolean {
+  if (target.isSystemAdmin) return false; // admin hệ thống chỉ sửa qua .env
+  if (actor.id === target.id) return false; // không tự khóa / tự hạ quyền mình
+  if (actor.role === "ADMIN") return true;
+  if (actor.role === "MANAGER") {
+    return target.homeBranchId === actor.homeBranchId && (target.role === "STAFF" || target.role === "CASHIER");
+  }
+  return false;
+}
