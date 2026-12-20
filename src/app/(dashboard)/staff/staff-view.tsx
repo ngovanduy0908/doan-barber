@@ -65,10 +65,20 @@ type Notice = { tone: "success" | "error" | "warning"; text: string } | null;
 
 const ALL = "all";
 
-export function StaffView({ staff, branches, viewer }: { staff: StaffRow[]; branches: BranchOption[]; viewer: Viewer }) {
+export function StaffView({
+  staff,
+  branches,
+  viewer,
+  initialBranch,
+}: {
+  staff: StaffRow[];
+  branches: BranchOption[];
+  viewer: Viewer;
+  initialBranch?: string;
+}) {
   // ── Bộ lọc ──
   const [q, setQ] = useState("");
-  const [branch, setBranch] = useState(ALL);
+  const [branch, setBranch] = useState(initialBranch ?? ALL);
   const [position, setPosition] = useState(ALL);
   const [role, setRole] = useState(ALL);
   const [status, setStatus] = useState<StatusFilter>("all");

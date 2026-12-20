@@ -11,6 +11,7 @@ export function initials(fullName: string): string {
 // "0901234567" -> "0901 234 567"
 export function formatPhone(phone: string | null | undefined): string {
   if (!phone) return "";
+  if (phone.length === 11) return phone.replace(/^(\d{3})(\d{4})(\d{4})$/, "$1 $2 $3"); // số bàn: 028 3812 3456
   return phone.replace(/^(\d{4})(\d{3})(\d{3})$/, "$1 $2 $3");
 }
 

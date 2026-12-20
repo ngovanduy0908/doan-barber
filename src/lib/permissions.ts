@@ -30,3 +30,11 @@ export function canManage(actor: Actor, target: Target): boolean {
   }
   return false;
 }
+
+/** Ai được vào trang Chi nhánh (Quản lý chỉ xem chi nhánh của mình) */
+export const BRANCH_VIEW_ROLES: Role[] = ["ADMIN", "MANAGER"];
+
+/** Chỉ Admin được thêm / sửa / đóng / xóa chi nhánh */
+export function canEditBranches(actor: Pick<Actor, "role">): boolean {
+  return actor.role === "ADMIN";
+}

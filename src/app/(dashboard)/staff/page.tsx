@@ -10,16 +10,17 @@ import type { StaffRow } from "./types";
 
 export const metadata: Metadata = { title: "Nhân viên – Đoàn Barber" };
 
-export default function StaffPage() {
+export default function StaffPage({ searchParams }: { searchParams: Promise<{ branch?: string }> }) {
   return (
     <Suspense fallback={<StaffSkeleton />}>
-      <StaffData />
+      <StaffData searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function StaffData() {
+async function StaffData({ searchParams }: { searchParams: Promise<{ branch?: string }> }) {
   await connection();
+  const { branch: branchParam } = await searchParams;
   // Chỉ Admin và Quản lý được vào; Quản lý chỉ thấy chi nhánh của mình
   const viewer = await requireRole(STAFF_MANAGER_ROLES);
   const branchScope = viewer.role === "ADMIN" ? {} : { homeBranchId: viewer.homeBranchId ?? "__none__" };
@@ -59,6 +60,7 @@ async function StaffData() {
     <StaffView
       staff={rows}
       branches={branches}
+      initialBranch={branches.some((b) => b.id === branchParam) ? branchParam : undefined}
       viewer={{ id: viewer.id, role: viewer.role, homeBranchId: viewer.homeBranchId }}
     />
   );

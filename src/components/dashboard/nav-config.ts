@@ -47,7 +47,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Cửa hàng",
     items: [
       { title: "Dịch vụ & giá", href: "/services", icon: Scissors, soon: true },
-      { title: "Chi nhánh", href: "/branches", icon: Store, soon: true },
+      { title: "Chi nhánh", href: "/branches", icon: Store, roles: ["ADMIN", "MANAGER"] },
       { title: "Báo cáo", href: "/reports", icon: BarChart3, soon: true },
       { title: "Cài đặt", href: "/settings", icon: Settings, soon: true },
     ],

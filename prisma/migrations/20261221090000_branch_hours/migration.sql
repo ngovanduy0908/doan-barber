@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "Branch" ADD COLUMN     "closeTime" TEXT NOT NULL DEFAULT '21:00',
+ADD COLUMN     "openTime" TEXT NOT NULL DEFAULT '08:00';
