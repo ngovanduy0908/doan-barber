@@ -1,0 +1,162 @@
+// Cấu trúc database của Đoàn Barber.
+// Sửa file này xong thì chạy: npm run db:migrate
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────── Danh mục ─────────────────────────
+
+// QUYỀN HỆ THỐNG: được làm gì trên web
+enum Role {
+  ADMIN   // Cao nhất, full quyền, không thuộc chi nhánh nào (tài khoản cố định trong .env)
+  MANAGER // Quản lý chi nhánh
+  CASHIER // Thu ngân
+  STAFF   // Nhân viên thường (thợ, lễ tân...)
+}
+
+// CHỨC DANH: làm gì trong tiệm (quyết định hiện trong lịch nào, hoa hồng ra sao)
+// Tách riêng với quyền vì 1 người có thể vừa là Quản lý vừa là Thợ chính.
+enum Position {
+  MAIN_BARBER      // Thợ chính
+  ASSISTANT_BARBER // Thợ phụ
+  SHAMPOO          // Thợ gội
+  RECEPTIONIST     // Lễ tân
+}
+
+// Loại ca làm
+enum ShiftType {
+  REGULAR  // Ca thường tại chi nhánh gốc
+  TRANSFER // Điều động sang chi nhánh khác
+}
+
+// ───────────────────────── Chi nhánh ─────────────────────────
+
+model Branch {
+  id        String   @id @default(cuid())
+  name      String
+  address   String?
+  phone     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  homeStaff User[]      @relation("HomeBranch")
+  shifts    WorkShift[]
+  services  Service[]
+  customers Customer[]
+}
+
+// ───────────────────────── Nhân sự ─────────────────────────
+
+model User {
+  id                 String    @id @default(cuid())
+  fullName           String
+  email              String?   @unique // lưu chữ thường
+  phone              String?   @unique // dạng 0xxxxxxxxx
+  passwordHash       String?
+  // Bắt đổi mật khẩu ở lần đăng nhập tới (khi quản lý cấp mật khẩu tạm)
+  mustChangePassword Boolean   @default(false)
+
+  role     Role      @default(STAFF)
+  position Position? // Admin / thu ngân thuần có thể không có chức danh
+  // Bậc thợ (1, 2, 3...) – chừa sẵn cho sau này tính giá / hoa hồng theo bậc
+  level    Int?
+
+  // Tài khoản admin cố định trong .env: không ai xóa / hạ quyền được qua web
+  isSystemAdmin Boolean @default(false)
+  isActive      Boolean @default(true)
+
+  // Chi nhánh gốc: BẮT BUỘC với mọi quyền trừ ADMIN (có luật CHECK ở database)
+  homeBranchId String?
+  homeBranch   Branch? @relation("HomeBranch", fields: [homeBranchId], references: [id])
+
+  shifts        WorkShift[] @relation("ShiftStaff")
+  createdShifts WorkShift[] @relation("ShiftCreatedBy")
+
+  lastLoginAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([homeBranchId])
+}
+
+// Ca làm theo ngày: hôm nay ai làm ở chi nhánh nào.
+// Dùng cho lịch làm việc, điều động thợ, và chấm công (app nhân viên sau này).
+model WorkShift {
+  id       String    @id @default(cuid())
+  userId   String
+  user     User      @relation("ShiftStaff", fields: [userId], references: [id])
+  branchId String // chi nhánh làm việc trong ca này (có thể khác chi nhánh gốc)
+  branch   Branch    @relation(fields: [branchId], references: [id])
+  type     ShiftType @default(REGULAR)
+
+  workDate DateTime @db.Date // ngày làm
+  startAt  DateTime // giờ bắt đầu dự kiến
+  endAt    DateTime // giờ kết thúc dự kiến
+
+  // Chấm công thực tế
+  checkInAt  DateTime?
+  checkOutAt DateTime?
+
+  note        String?
+  createdById String?
+  createdBy   User?    @relation("ShiftCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([branchId, workDate])
+  @@index([userId, workDate])
+}
+
+// ───────────────────────── Dịch vụ ─────────────────────────
+
+// Dịch vụ (cắt, gội, uốn, nhuộm...). Giá tính bằng VND.
+model Service {
+  id              String   @id @default(cuid())
+  name            String
+  price           Int
+  durationMinutes Int      @default(30)
+  isActive        Boolean  @default(true)
+  branchId        String
+  branch          Branch   @relation(fields: [branchId], references: [id])
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  commissions ServiceCommission[]
+
+  @@index([branchId])
+}
+
+// Hoa hồng theo DỊCH VỤ × CHỨC DANH
+// vd: "Cắt + gội" → Thợ chính 40%, Thợ gội 15%
+model ServiceCommission {
+  id        String   @id @default(cuid())
+  serviceId String
+  service   Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  position  Position
+  ratePercent Int // 0–100
+
+  @@unique([serviceId, position])
+}
+
+// ───────────────────────── Khách hàng ─────────────────────────
+
+model Customer {
+  id        String   @id @default(cuid())
+  fullName  String
+  phone     String?  @unique
+  note      String?
+  // Chi nhánh khách đến lần đầu (khách vẫn dùng được ở mọi chi nhánh)
+  branchId  String?
+  branch    Branch?  @relation(fields: [branchId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([branchId])
+}
