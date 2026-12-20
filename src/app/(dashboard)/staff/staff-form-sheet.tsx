@@ -89,7 +89,7 @@ function StaffForm({
     if (phone.trim() && !normalizePhone(phone)) e.phone = "Số điện thoại không hợp lệ (vd 0901 234 567)";
     if (email.trim() && !isEmail(email)) e.email = "Email không hợp lệ";
     if (!branchId) e.branchId = "Chọn chi nhánh gốc";
-    if (!isEdit && password.length < 8) e.password = "Mật khẩu tạm ít nhất 8 ký tự";
+    if (!isEdit && !/^\d{6}$/.test(password)) e.password = "Mật khẩu tạm gồm đúng 6 chữ số";
     setErrors(e);
     return Object.keys(e).length === 0;
   }
@@ -233,9 +233,11 @@ function StaffForm({
                     id="password"
                     type={showPw ? "text" : "password"}
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    inputMode="numeric"
+                    maxLength={6}
+                    onChange={(e) => setPassword(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     aria-invalid={!!errors.password}
-                    className="h-9 pr-9 font-mono tracking-wider"
+                    className="h-9 pr-9 font-mono text-base tracking-[0.4em]"
                   />
                   <button type="button" onClick={() => setShowPw((v) => !v)} aria-label={showPw ? "Ẩn" : "Hiện"} className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
                     {showPw ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -334,9 +336,9 @@ function SwitchRow({ id, checked, onChange, title, desc }: { id: string; checked
   );
 }
 
-// Mật khẩu tạm dễ đọc qua điện thoại: bỏ các ký tự dễ nhầm (0/O, 1/l/I)
+// Mật khẩu tạm: 6 chữ số ngẫu nhiên (dễ đọc qua điện thoại / Zalo).
+// Nhân viên bắt buộc đổi mật khẩu riêng ở lần đăng nhập đầu.
 function generatePassword() {
-  const chars = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
-  const bytes = crypto.getRandomValues(new Uint32Array(10));
-  return Array.from(bytes, (b) => chars[b % chars.length]).join("");
+  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
+  return String(n).padStart(6, "0");
 }
