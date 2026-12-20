@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { AlertCircle, AlertTriangle, Check, Copy, Eye, EyeOff, Info, Loader2, RefreshCw } from "lucide-react";
+import { AlertCircle, AlertTriangle, Check, Copy, Eye, EyeOff, Info, Loader2, Mail, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,7 +31,7 @@ type Props = {
   staff: StaffRow | null; // null = thêm mới
   branches: BranchOption[];
   roles: AssignableRole[]; // quyền người đang dùng được phép gán (ADMIN là tài khoản cố định trong .env)
-  onSaved: (message: string) => void;
+  onSaved: (message: string, warning?: string) => void;
 };
 
 export function StaffFormSheet({ open, onOpenChange, staff, branches, roles, onSaved }: Props) {
@@ -45,9 +45,9 @@ export function StaffFormSheet({ open, onOpenChange, staff, branches, roles, onS
             branches={branches}
             roles={roles}
             onCancel={() => onOpenChange(false)}
-            onDone={(msg) => {
+            onDone={(msg, warning) => {
               onOpenChange(false);
-              onSaved(msg);
+              onSaved(msg, warning);
             }}
           />
         )}
@@ -67,7 +67,7 @@ function StaffForm({
   branches: BranchOption[];
   roles: AssignableRole[];
   onCancel: () => void;
-  onDone: (msg: string) => void;
+  onDone: (msg: string, warning?: string) => void;
 }) {
   const isEdit = !!staff;
   const [fullName, setFullName] = useState(staff?.fullName ?? "");
@@ -81,12 +81,15 @@ function StaffForm({
   const [showPw, setShowPw] = useState(true);
   const [copied, setCopied] = useState(false);
   const [mustChange, setMustChange] = useState(true);
+  const [sendEmail, setSendEmail] = useState(true);
   const [isActive, setIsActive] = useState(staff?.isActive ?? true);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const isBarber = BARBER_POSITIONS.includes(position as Position);
+  const emailValid = isEmail(email.trim());
+  const willEmail = !isEdit && emailValid && sendEmail;
 
   function validate() {
     const e: Record<string, string> = {};
@@ -116,8 +119,8 @@ function StaffForm({
     startTransition(async () => {
       const r = isEdit
         ? await updateStaff({ ...common, id: staff.id, isActive })
-        : await createStaff({ ...common, tempPassword: password, mustChangePassword: mustChange });
-      if (r.ok) return onDone(r.message);
+        : await createStaff({ ...common, tempPassword: password, mustChangePassword: mustChange, sendEmail: willEmail });
+      if (r.ok) return onDone(r.message, r.warning);
       setServerError(r.error);
       if (r.fieldErrors) setErrors(r.fieldErrors as Record<string, string>);
     });
@@ -246,7 +249,7 @@ function StaffForm({
               Muốn cấp lại mật khẩu, dùng “Đặt lại mật khẩu” trong menu ⋯ của nhân viên.
             </div>
           ) : (
-            <Field label="Mật khẩu tạm" htmlFor="password" error={errors.password} required hint="Gửi mật khẩu này cho nhân viên qua Zalo.">
+            <Field label="Mật khẩu tạm" htmlFor="password" error={errors.password} required hint={willEmail ? "Mật khẩu sẽ được gửi vào email bên dưới. Có thể gửi thêm qua Zalo." : "Gửi mật khẩu này cho nhân viên qua Zalo."}>
               <div className="flex gap-2">
                 <div className="relative flex-1">
                   <Input
@@ -274,6 +277,26 @@ function StaffForm({
           )}
 
           {!isEdit && (
+            <label
+              htmlFor="sendEmail"
+              className={cn(
+                "flex items-start justify-between gap-4 rounded-lg border p-3",
+                emailValid ? "cursor-pointer hover:bg-muted/40" : "cursor-not-allowed opacity-60",
+              )}
+            >
+              <span className="flex gap-2.5">
+                <Mail className="mt-0.5 size-4 shrink-0 text-primary" />
+                <span>
+                  <span className="block text-sm font-medium">Gửi mật khẩu tạm qua email</span>
+                  <span className="block text-xs break-all text-muted-foreground">
+                    {emailValid ? <>Gửi tới <b className="text-foreground">{email.trim().toLowerCase()}</b> kèm link đăng nhập.</> : "Điền email của nhân viên ở trên để bật."}
+                  </span>
+                </span>
+              </span>
+              <Switch id="sendEmail" checked={emailValid && sendEmail} disabled={!emailValid} onCheckedChange={(v) => setSendEmail(!!v)} className="mt-1" />
+            </label>
+          )}
+          {!isEdit && (
             <SwitchRow
               id="mustChange"
               checked={mustChange}
@@ -287,6 +310,7 @@ function StaffForm({
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <span>
                 Nhân viên sẽ dùng <b>mật khẩu 6 số này lâu dài</b>, kém an toàn. Người tạo cũng biết mật khẩu nên khó xác định ai đã thao tác. Chỉ nên tắt cho tài khoản dùng chung (vd máy quầy).
+                {willEmail && <> Mật khẩu cũng sẽ <b>nằm mãi trong hộp thư</b> của nhân viên.</>}
               </span>
             </div>
           )}

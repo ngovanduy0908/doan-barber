@@ -10,10 +10,13 @@ import { getCurrentUser } from "@/lib/auth";
 import { hashPassword } from "@/lib/password";
 import { isEmail, normalizePhone } from "@/lib/phone";
 import { assignableRoles, canManage, canUseBranch, STAFF_MANAGER_ROLES } from "@/lib/permissions";
+import { POSITION_LABEL, ROLE_LABEL } from "@/lib/labels";
+import { sendMail } from "@/lib/mail";
+import { tempPasswordEmail } from "@/lib/mail/templates";
 
 export type FieldErrors = Partial<Record<"fullName" | "phone" | "email" | "contact" | "branchId" | "password" | "role", string>>;
 export type ActionResult<T = undefined> =
-  | { ok: true; message: string; data?: T }
+  | { ok: true; message: string; data?: T; warning?: string }
   | { ok: false; error: string; fieldErrors?: FieldErrors };
 
 const POSITIONS = ["MAIN_BARBER", "ASSISTANT_BARBER", "SHAMPOO", "RECEPTIONIST"] as const;
@@ -32,6 +35,7 @@ const baseSchema = z.object({
 const createSchema = baseSchema.extend({
   tempPassword: z.string().regex(/^\d{6}$/, "Mật khẩu tạm gồm đúng 6 chữ số"),
   mustChangePassword: z.boolean(),
+  sendEmail: z.boolean().optional().default(false), // gửi mật khẩu tạm vào email nhân viên
 });
 
 const updateSchema = baseSchema.extend({
@@ -62,8 +66,10 @@ export async function createStaff(input: CreateStaffInput): Promise<ActionResult
   const dup = await findDuplicate(contact.phone, contact.email);
   if (dup) return dup;
 
+  let created;
   try {
-    await prisma.user.create({
+    created = await prisma.user.create({
+      include: { homeBranch: { select: { name: true } } },
       data: {
         fullName: d.fullName,
         phone: contact.phone,
@@ -81,6 +87,16 @@ export async function createStaff(input: CreateStaffInput): Promise<ActionResult
   }
 
   revalidatePath("/", "layout");
+
+  if (d.sendEmail && created.email) {
+    const mail = await emailPassword(created, d.tempPassword, "welcome");
+    if (mail.ok) return { ok: true, message: `Đã thêm ${d.fullName} và ${mail.preview ? "tạo bản xem trước email (chưa gửi thật)" : `gửi mật khẩu tạm tới ${created.email}`}.` };
+    return {
+      ok: true,
+      message: `Đã thêm ${d.fullName}.`,
+      warning: `Chưa gửi được email (${mail.error}). Hãy gửi mật khẩu tạm ${d.tempPassword} cho nhân viên qua Zalo.`,
+    };
+  }
   return { ok: true, message: `Đã thêm ${d.fullName}. Nhớ gửi mật khẩu tạm cho nhân viên.` };
 }
 
@@ -155,11 +171,13 @@ export async function setStaffActive(id: string, active: boolean): Promise<Actio
 
 // ───────────────────────── Đặt lại mật khẩu ─────────────────────────
 
-export async function resetStaffPassword(id: string): Promise<ActionResult<{ password: string; fullName: string }>> {
+export type ResetResult = { password: string; fullName: string; email?: { to: string; ok: boolean; preview?: boolean; error?: string } };
+
+export async function resetStaffPassword(id: string, opts: { sendEmail?: boolean } = {}): Promise<ActionResult<ResetResult>> {
   const actor = await getActor();
   if (!actor) return { ok: false, error: "Bạn không có quyền thực hiện." };
 
-  const target = await prisma.user.findUnique({ where: { id } });
+  const target = await prisma.user.findUnique({ where: { id }, include: { homeBranch: { select: { name: true } } } });
   if (!target) return { ok: false, error: "Không tìm thấy nhân viên." };
   if (!canManage(actor, target)) return { ok: false, error: "Bạn không có quyền đặt lại mật khẩu người này." };
 
@@ -176,7 +194,42 @@ export async function resetStaffPassword(id: string): Promise<ActionResult<{ pas
   });
 
   revalidatePath("/", "layout");
-  return { ok: true, message: `Đã đặt lại mật khẩu cho ${target.fullName}.`, data: { password, fullName: target.fullName } };
+
+  const data: ResetResult = { password, fullName: target.fullName };
+  if (opts.sendEmail && target.email) {
+    const mail = await emailPassword({ ...target, mustChangePassword: true }, password, "reset");
+    data.email = mail.ok ? { to: target.email, ok: true, preview: mail.preview } : { to: target.email, ok: false, error: mail.error };
+  }
+  return { ok: true, message: `Đã đặt lại mật khẩu cho ${target.fullName}.`, data };
+}
+
+// ───────────────────────── Gửi email mật khẩu ─────────────────────────
+
+type MailTarget = {
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  role: keyof typeof ROLE_LABEL;
+  position: keyof typeof POSITION_LABEL | null;
+  mustChangePassword: boolean;
+  homeBranch: { name: string } | null;
+};
+
+async function emailPassword(u: MailTarget, password: string, kind: "welcome" | "reset") {
+  if (!u.email) return { ok: false as const, error: "nhân viên chưa có email" };
+  const r = await sendMail(
+    tempPasswordEmail({
+      to: u.email,
+      fullName: u.fullName,
+      password,
+      loginIds: [u.phone, u.email].filter((x): x is string => !!x),
+      branchName: u.homeBranch?.name,
+      jobTitle: u.position ? POSITION_LABEL[u.position] : ROLE_LABEL[u.role],
+      mustChangePassword: u.mustChangePassword,
+      kind,
+    }),
+  );
+  return r.ok ? { ok: true as const, preview: r.mode === "preview" } : { ok: false as const, error: r.error };
 }
 
 // ───────────────────────── Tiện ích ─────────────────────────

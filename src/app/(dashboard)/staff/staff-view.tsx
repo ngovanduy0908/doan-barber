@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Copy,
   Loader2,
+  AlertTriangle,
   KeyRound,
   Lock,
   LockOpen,
@@ -27,6 +28,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { SimpleSelect } from "@/components/ui/simple-select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -52,14 +54,14 @@ import { formatDateTime, formatPhone } from "@/lib/format";
 import { POSITION_LABEL, ROLE_LABEL } from "@/lib/labels";
 import { assignableRoles, canManage } from "@/lib/permissions";
 import type { Position, Role } from "@/generated/prisma/enums";
-import { resetStaffPassword, setStaffActive } from "./actions";
+import { resetStaffPassword, setStaffActive, type ResetResult } from "./actions";
 import { PositionBadge, RoleBadge, StaffAvatar, StatusBadge } from "./staff-badges";
 import { StaffFormSheet } from "./staff-form-sheet";
 import type { BranchOption, StaffRow, Viewer } from "./types";
 
 type StatusFilter = "all" | "active" | "locked";
 type ConfirmAction = { kind: "lock" | "unlock" | "reset"; staff: StaffRow } | null;
-type Notice = { tone: "success" | "error"; text: string } | null;
+type Notice = { tone: "success" | "error" | "warning"; text: string } | null;
 
 const ALL = "all";
 
@@ -76,16 +78,16 @@ export function StaffView({ staff, branches, viewer }: { staff: StaffRow[]; bran
   const [editing, setEditing] = useState<StaffRow | null>(null);
   const [confirm, setConfirm] = useState<ConfirmAction>(null);
   const [notice, setNotice] = useState<Notice>(null);
-  const [newPassword, setNewPassword] = useState<{ fullName: string; password: string } | null>(null);
+  const [newPassword, setNewPassword] = useState<ResetResult | null>(null);
   const [pending, startTransition] = useTransition();
   const roles = assignableRoles(viewer);
   const isAdmin = viewer.role === "ADMIN";
 
   // Chạy thao tác khóa / mở khóa / đặt lại mật khẩu trên server
-  function runConfirm(a: NonNullable<ConfirmAction>) {
+  function runConfirm(a: NonNullable<ConfirmAction>, opts: { sendEmail?: boolean } = {}) {
     startTransition(async () => {
       if (a.kind === "reset") {
-        const r = await resetStaffPassword(a.staff.id);
+        const r = await resetStaffPassword(a.staff.id, opts);
         setConfirm(null);
         if (r.ok && r.data) setNewPassword(r.data);
         else if (!r.ok) setNotice({ tone: "error", text: r.error });
@@ -162,11 +164,13 @@ export function StaffView({ staff, branches, viewer }: { staff: StaffRow[]; bran
           role="status"
           className={cn(
             "flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm",
-            notice.tone === "success" ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-red-300 bg-red-50 text-red-900",
+            notice.tone === "success" && "border-emerald-300 bg-emerald-50 text-emerald-900",
+            notice.tone === "warning" && "border-amber-300 bg-amber-50 text-amber-900",
+            notice.tone === "error" && "border-red-300 bg-red-50 text-red-900",
           )}
         >
           <span className="flex items-center gap-2">
-            {notice.tone === "success" ? <CheckCircle2 className="size-4 shrink-0" /> : <AlertCircle className="size-4 shrink-0" />}
+            {notice.tone === "success" ? <CheckCircle2 className="size-4 shrink-0" /> : notice.tone === "warning" ? <AlertTriangle className="size-4 shrink-0" /> : <AlertCircle className="size-4 shrink-0" />}
             {notice.text}
           </span>
           <button onClick={() => setNotice(null)} aria-label="Đóng" className="text-muted-foreground hover:text-foreground">
@@ -367,10 +371,10 @@ export function StaffView({ staff, branches, viewer }: { staff: StaffRow[]; bran
         staff={editing}
         branches={branches}
         roles={roles}
-        onSaved={(msg) => setNotice({ tone: "success", text: msg })}
+        onSaved={(msg, warning) => setNotice(warning ? { tone: "warning", text: `${msg} ${warning}` } : { tone: "success", text: msg })}
       />
 
-      <ConfirmDialog action={confirm} pending={pending} onClose={() => setConfirm(null)} onConfirm={runConfirm} />
+      <ConfirmDialog key={confirm ? confirm.kind + confirm.staff.id : "none"} action={confirm} pending={pending} onClose={() => setConfirm(null)} onConfirm={runConfirm} />
 
       <NewPasswordDialog result={newPassword} onClose={() => setNewPassword(null)} />
     </div>
@@ -466,8 +470,10 @@ function ConfirmDialog({
   action: ConfirmAction;
   pending: boolean;
   onClose: () => void;
-  onConfirm: (a: NonNullable<ConfirmAction>) => void;
+  onConfirm: (a: NonNullable<ConfirmAction>, opts?: { sendEmail?: boolean }) => void;
 }) {
+  const [sendEmail, setSendEmail] = useState(true);
+  const resetEmail = action?.kind === "reset" ? action.staff.email : null;
   const copy = action
     ? {
         lock: {
@@ -500,9 +506,21 @@ function ConfirmDialog({
               <DialogTitle>{copy.title}</DialogTitle>
               <DialogDescription>{copy.desc}</DialogDescription>
             </DialogHeader>
+            {resetEmail && (
+              <label htmlFor="resetSendEmail" className="flex cursor-pointer items-start justify-between gap-4 rounded-lg border p-3 hover:bg-muted/40">
+                <span className="flex gap-2.5">
+                  <Mail className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <span>
+                    <span className="block text-sm font-medium">Gửi mật khẩu mới qua email</span>
+                    <span className="block text-xs break-all text-muted-foreground">Tới {resetEmail}</span>
+                  </span>
+                </span>
+                <Switch id="resetSendEmail" checked={sendEmail} onCheckedChange={(v) => setSendEmail(!!v)} className="mt-1" />
+              </label>
+            )}
             <DialogFooter>
               <DialogClose render={<Button variant="outline" disabled={pending}>Hủy</Button>} />
-              <Button variant={copy.destructive ? "destructive" : "default"} disabled={pending} onClick={() => onConfirm(action)}>
+              <Button variant={copy.destructive ? "destructive" : "default"} disabled={pending} onClick={() => onConfirm(action, { sendEmail: !!resetEmail && sendEmail })}>
                 {pending && <Loader2 className="size-4 animate-spin" />}
                 {copy.cta}
               </Button>
@@ -515,7 +533,7 @@ function ConfirmDialog({
 }
 
 // Hiện mật khẩu tạm vừa tạo (chỉ hiện 1 lần, đóng là mất)
-function NewPasswordDialog({ result, onClose }: { result: { fullName: string; password: string } | null; onClose: () => void }) {
+function NewPasswordDialog({ result, onClose }: { result: ResetResult | null; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   return (
     <Dialog open={!!result} onOpenChange={(o) => !o && onClose()}>
@@ -525,7 +543,7 @@ function NewPasswordDialog({ result, onClose }: { result: { fullName: string; pa
             <DialogHeader>
               <DialogTitle>Mật khẩu tạm mới của {result.fullName}</DialogTitle>
               <DialogDescription>
-                Gửi mật khẩu này cho nhân viên. Mật khẩu chỉ hiện <b>một lần</b>. Lần đăng nhập tới họ phải đặt mật khẩu riêng. Các thiết bị đang đăng nhập bằng mật khẩu cũ đã bị đăng xuất.
+                {result.email?.ok ? "Có thể gửi thêm qua Zalo nếu cần." : "Gửi mật khẩu này cho nhân viên."} Mật khẩu chỉ hiện <b>một lần</b>. Lần đăng nhập tới họ phải đặt mật khẩu riêng. Các thiết bị đang đăng nhập bằng mật khẩu cũ đã bị đăng xuất.
               </DialogDescription>
             </DialogHeader>
             <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-dashed border-primary/50 bg-primary/5 px-5 py-4">
@@ -543,6 +561,23 @@ function NewPasswordDialog({ result, onClose }: { result: { fullName: string; pa
                 {copied ? "Đã chép" : "Sao chép"}
               </Button>
             </div>
+            {result.email && (
+              <div
+                className={cn(
+                  "flex gap-2 rounded-lg border p-3 text-sm",
+                  result.email.ok ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-amber-300 bg-amber-50 text-amber-900",
+                )}
+              >
+                {result.email.ok ? <Mail className="mt-0.5 size-4 shrink-0" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0" />}
+                <span className="break-all">
+                  {result.email.ok
+                    ? result.email.preview
+                      ? <>Chế độ xem trước: email tới <b>{result.email.to}</b> đã được lưu ra thư mục .mail-preview (chưa gửi thật).</>
+                      : <>Đã gửi mật khẩu mới tới <b>{result.email.to}</b>.</>
+                    : <>Chưa gửi được email ({result.email.error}). Hãy gửi mật khẩu qua Zalo.</>}
+                </span>
+              </div>
+            )}
             <DialogFooter>
               <DialogClose render={<Button>Xong</Button>} />
             </DialogFooter>
