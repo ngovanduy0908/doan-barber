@@ -3,6 +3,16 @@
 import "dotenv/config";
 import { defineConfig } from "prisma/config";
 
+// Database trên máy (prisma dev) chỉ có 1 phiên dùng chung. Prisma Studio mở nhiều kết nối
+// cùng lúc sẽ báo "Could not load schema metadata" hoặc hiện nhầm số liệu -> giới hạn 1 kết nối.
+function databaseUrl() {
+  const raw = process.env["DATABASE_URL"];
+  if (!raw || !process.argv.includes("studio")) return raw;
+  const url = new URL(raw);
+  if (url.hostname === "localhost" || url.hostname === "127.0.0.1") url.searchParams.set("max", "1");
+  return url.toString();
+}
+
 export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
@@ -10,6 +20,6 @@ export default defineConfig({
     seed: "tsx prisma/seed.ts",
   },
   datasource: {
-    url: process.env["DATABASE_URL"],
+    url: databaseUrl(),
   },
 });
