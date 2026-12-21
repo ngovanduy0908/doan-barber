@@ -18,12 +18,14 @@ export function LocationPicker({
   value,
   onChange,
   street,
-  area,
+  ward,
+  province,
 }: {
   value: LatLng | null;
   onChange: (v: LatLng | null) => void;
   street: string; // số nhà, tên đường
-  area: string; // "Phường Long Biên, Hà Nội"
+  ward: string; // "Phường Long Biên"
+  province: string; // "Hà Nội"
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<{ L: typeof Leaflet; map: Leaflet.Map } | null>(null);
@@ -137,24 +139,36 @@ export function LocationPicker({
     );
   }
 
-  // Đưa bản đồ tới địa chỉ đã nhập; không tự chấm ghim vì số nhà thường không chính xác
+  // Tìm địa chỉ đã nhập rồi tự chấm ghim. Bản đồ hiếm khi có số nhà nên ghim nằm trên đúng con đường, chủ kéo lại cho khớp
   async function goToAddress() {
     setBusy("search");
     setHint(null);
     try {
-      let found = street ? await geocode(`${street}, ${area}`) : null;
-      const exact = !!found;
-      if (!found) found = await geocode(area);
-      const m = mapRef.current;
-      if (!found || !m) return setHint({ tone: "error", text: "Không tìm thấy khu vực này. Bạn kéo bản đồ tới cửa hàng nhé." });
-      const [s, n, w, e] = found;
-      m.map.fitBounds([[s, w], [n, e]], { maxZoom: 18 });
-      setHint({
-        tone: "info",
-        text: exact ? "Đây là khu vực gần địa chỉ. Chạm vào đúng cửa hàng để chấm ghim." : "Đã tới xã/phường. Phóng to rồi chạm vào đúng cửa hàng để chấm ghim.",
-      });
+      const hit = street ? await findStreet(street, ward, province) : null;
+      const map = mapRef.current?.map;
+      if (hit) {
+        const p = { lat: Number(hit.lat), lng: Number(hit.lon) };
+        pick(p);
+        map?.setView([p.lat, p.lng], 17);
+        const otherWard = Object.values(hit.address ?? {}).find((v) => /^(Phường|Xã|Đặc khu) /.test(v));
+        const mismatch = ward && otherWard && !Object.values(hit.address ?? {}).includes(ward);
+        return setHint(
+          mismatch
+            ? { tone: "error", text: `Đã ghim, nhưng bản đồ ghi đường này thuộc ${otherWard}, không phải ${ward}. Bạn kiểm tra lại ô Xã / phường nhé.` }
+            : { tone: "info", text: "Đã ghim gần địa chỉ này. Kéo ghim nếu chưa đúng cửa hàng." },
+        );
+      }
+      const [area] = await geocode([ward, province]);
+      if (!area) return setHint({ tone: "error", text: "Không tìm thấy khu vực này. Bạn kéo bản đồ tới cửa hàng rồi chạm để ghim nhé." });
+      const [south, north, west, east] = area.boundingbox.map(Number);
+      map?.fitBounds([[south, west], [north, east]]);
+      setHint(
+        street
+          ? { tone: "error", text: `Bản đồ không có đường này nên chưa ghim được. Phóng to rồi chạm vào đúng cửa hàng để ${value ? "dời ghim cũ" : "chấm ghim"}.` }
+          : { tone: "info", text: "Nhập thêm tên đường để tự ghim, hoặc phóng to rồi chạm vào đúng cửa hàng." },
+      );
     } catch {
-      setHint({ tone: "error", text: "Chưa tìm được lúc này. Bạn kéo bản đồ tới cửa hàng nhé." });
+      setHint({ tone: "error", text: "Chưa tìm được lúc này. Bạn kéo bản đồ tới cửa hàng rồi chạm để ghim nhé." });
     } finally {
       setBusy(null);
     }
@@ -187,7 +201,7 @@ export function LocationPicker({
             )}
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
-            <Button type="button" variant="outline" className="h-9" onClick={goToAddress} disabled={!ready || !!busy || !area}>
+            <Button type="button" variant="outline" className="h-9" onClick={goToAddress} disabled={!ready || !!busy || !province}>
               {busy === "search" ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />} Tìm theo địa chỉ
             </Button>
             <Button type="button" variant="secondary" className="h-9" onClick={locateMe} disabled={!ready || !!busy}>
@@ -205,11 +219,37 @@ export function LocationPicker({
   );
 }
 
-// Trả về khung [nam, bắc, tây, đông]. Chỉ gọi khi bấm nút (Nominatim giới hạn 1 lượt/giây)
-async function geocode(q: string): Promise<[number, number, number, number] | null> {
-  const params = new URLSearchParams({ q, format: "jsonv2", limit: "1", countrycodes: "vn", "accept-language": "vi" });
+type Place = { lat: string; lon: string; category: string; boundingbox: string[]; address?: Record<string, string> };
+
+// Thử lần lượt: đủ địa chỉ -> bỏ số nhà -> bỏ xã/phường (phòng khi chọn nhầm phường)
+async function findStreet(street: string, ward: string, province: string): Promise<Place | null> {
+  const noNumber = street.replace(/^(số\s+)?\d\S*\s+/i, "");
+  const tries = [[street, ward, province], ...(noNumber !== street ? [[noNumber, ward, province]] : []), ...(ward ? [[street, province]] : [])];
+  const wantsAlley = ALLEY.test(street);
+  for (const [i, parts] of tries.entries()) {
+    if (i > 0) await pause();
+    // Bỏ kết quả tuyến tàu và chính xã/phường; ưu tiên đường lớn hơn ngõ nếu địa chỉ không ghi ngõ
+    const places = (await geocode(parts)).filter((p) => p.category !== "railway" && p.category !== "boundary");
+    const best = places.find((p) => wantsAlley || !ALLEY.test(p.address?.road ?? "")) ?? places[0];
+    if (best) return best;
+  }
+  await pause();
+  return null;
+}
+
+const ALLEY = /(^|\s)(ngõ|ngách|hẻm|kiệt)\s/i;
+const pause = () => new Promise((r) => setTimeout(r, 1100)); // Nominatim giới hạn 1 lượt/giây
+
+async function geocode(parts: string[]): Promise<Place[]> {
+  const params = new URLSearchParams({
+    q: parts.filter(Boolean).join(", "),
+    format: "jsonv2",
+    limit: "5",
+    addressdetails: "1",
+    countrycodes: "vn",
+    "accept-language": "vi",
+  });
   const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(String(res.status));
-  const [hit] = (await res.json()) as { boundingbox: string[] }[];
-  return hit ? (hit.boundingbox.map(Number) as [number, number, number, number]) : null;
+  return res.json();
 }

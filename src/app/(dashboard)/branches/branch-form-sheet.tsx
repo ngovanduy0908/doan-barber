@@ -163,7 +163,8 @@ function BranchForm({
             value={location}
             onChange={setLocation}
             street={address.trim()}
-            area={[ward?.name, province?.name].filter(Boolean).join(", ")}
+            ward={ward?.name ?? ""}
+            province={province?.name ?? ""}
           />
           {errors.location && <p className="text-xs text-destructive">{errors.location}</p>}
         </div>
