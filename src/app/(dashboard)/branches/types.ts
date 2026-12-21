@@ -17,5 +17,5 @@ export type BranchRow = {
   activeStaff: number; // nhân viên đang làm có chi nhánh gốc ở đây
   byPosition: Partial<Record<Position, number>>;
   managers: string[]; // tên quản lý chi nhánh
-  hasData: boolean; // đã có nhân viên / ca / dịch vụ / khách -> không xóa được, chỉ tạm đóng
+  hasData: boolean; // đã có nhân viên / ca / hàng trong kho / khách -> không xóa được, chỉ tạm đóng
 };

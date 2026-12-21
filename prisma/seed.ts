@@ -2,6 +2,7 @@
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
+import { seedCatalog } from "./catalog";
 import { hashPassword } from "../src/lib/password";
 import { normalizePhone } from "../src/lib/phone";
 
@@ -54,33 +55,6 @@ async function seedSampleData() {
     data: { name: "Đoàn Barber - Chi nhánh 1" },
   });
 
-  const services = [
-    { name: "Cắt tóc nam", price: 80000, durationMinutes: 30, rates: { MAIN_BARBER: 40 } },
-    { name: "Cắt + gội + sấy", price: 120000, durationMinutes: 45, rates: { MAIN_BARBER: 35, SHAMPOO: 15 } },
-    { name: "Gội + massage", price: 60000, durationMinutes: 20, rates: { SHAMPOO: 30 } },
-    { name: "Cạo mặt", price: 40000, durationMinutes: 15, rates: { MAIN_BARBER: 30, ASSISTANT_BARBER: 30 } },
-    { name: "Uốn tóc", price: 350000, durationMinutes: 90, rates: { MAIN_BARBER: 30, ASSISTANT_BARBER: 10 } },
-    { name: "Nhuộm tóc", price: 300000, durationMinutes: 90, rates: { MAIN_BARBER: 30, ASSISTANT_BARBER: 10 } },
-  ] as const;
-
-  for (const s of services) {
-    await prisma.service.create({
-      data: {
-        name: s.name,
-        price: s.price,
-        durationMinutes: s.durationMinutes,
-        branchId: branch.id,
-        commissions: {
-          create: Object.entries(s.rates).map(([position, ratePercent]) => ({
-            position: position as "MAIN_BARBER" | "ASSISTANT_BARBER" | "SHAMPOO",
-            ratePercent,
-          })),
-        },
-      },
-    });
-  }
-
-  // Nhân viên mẫu (chưa có mật khẩu nên chưa đăng nhập được)
   await prisma.user.createMany({
     data: [
       { fullName: "Thợ chính (mẫu)", phone: "0911000001", role: "MANAGER", position: "MAIN_BARBER", level: 2, homeBranchId: branch.id },
@@ -90,12 +64,13 @@ async function seedSampleData() {
     ],
   });
 
-  console.log("✔ Đã tạo chi nhánh, 6 dịch vụ kèm hoa hồng, 4 nhân viên mẫu.");
+  console.log("✔ Đã tạo chi nhánh và 4 nhân viên mẫu.");
 }
 
 async function main() {
   await ensureSystemAdmin();
   await seedSampleData();
+  await seedCatalog(prisma);
 }
 
 main()

@@ -38,3 +38,11 @@ export const BRANCH_VIEW_ROLES: Role[] = ["ADMIN", "MANAGER"];
 export function canEditBranches(actor: Pick<Actor, "role">): boolean {
   return actor.role === "ADMIN";
 }
+
+/** Ai được vào trang Dịch vụ, Sản phẩm (Quản lý chỉ xem giá và nhập kho chi nhánh mình) */
+export const CATALOG_VIEW_ROLES: Role[] = ["ADMIN", "MANAGER"];
+
+/** Chỉ Admin được thêm / sửa dịch vụ, sản phẩm, giá và hoa hồng */
+export function canEditCatalog(actor: Pick<Actor, "role">): boolean {
+  return actor.role === "ADMIN";
+}

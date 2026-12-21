@@ -34,7 +34,7 @@ async function BranchesData() {
       orderBy: [{ isActive: "desc" }, { createdAt: "asc" }],
       include: {
         homeStaff: { where: { isActive: true }, orderBy: { createdAt: "asc" }, select: { fullName: true, role: true, position: true, phone: true } },
-        _count: { select: { homeStaff: true, shifts: true, services: true, customers: true } },
+        _count: { select: { homeStaff: true, shifts: true, stockMovements: true, customers: true } },
       },
     }),
   ]);
@@ -60,7 +60,7 @@ async function BranchesData() {
       activeStaff: b.homeStaff.length,
       byPosition,
       managers: managers.map((s) => s.fullName),
-      hasData: c.homeStaff + c.shifts + c.services + c.customers > 0,
+      hasData: c.homeStaff + c.shifts + c.stockMovements + c.customers > 0,
     };
   });
 

@@ -35,6 +35,30 @@ enum ShiftType {
   TRANSFER // Điều động sang chi nhánh khác
 }
 
+// Nhóm dịch vụ (thứ tự ở đây là thứ tự hiện trên web)
+enum ServiceCategory {
+  CUT // Cắt & gội xả
+  CHEMICAL // Uốn, nhuộm, tẩy
+  CARE // Chăm sóc: ráy tai, da chết, massage...
+  COMBO // Gói nhiều dịch vụ
+}
+
+// Nhóm sản phẩm bán lẻ
+enum ProductCategory {
+  WAX // Sáp
+  SPRAY // Gôm
+  HAIR_CARE // Dầu gội, dưỡng tóc
+  TOOL // Dụng cụ
+  OTHER // Khác
+}
+
+// Lý do tồn kho thay đổi
+enum StockMovementType {
+  RECEIVE // Nhập hàng
+  COUNT // Kiểm kho, sửa về số thực tế
+  SALE // Bán hàng (trang Thu ngân sau này)
+}
+
 // ───────────────────────── Chi nhánh ─────────────────────────
 
 model Branch {
@@ -56,10 +80,13 @@ model Branch {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  homeStaff User[]      @relation("HomeBranch")
-  shifts    WorkShift[]
-  services  Service[]
-  customers Customer[]
+  homeStaff      User[]               @relation("HomeBranch")
+  shifts         WorkShift[]
+  servicePrices  ServiceBranchPrice[]
+  productPrices  ProductBranchPrice[]
+  stocks         ProductStock[]
+  stockMovements StockMovement[]
+  customers      Customer[]
 }
 
 // ───────────────────────── Nhân sự ─────────────────────────
@@ -86,8 +113,9 @@ model User {
   homeBranchId String?
   homeBranch   Branch? @relation("HomeBranch", fields: [homeBranchId], references: [id])
 
-  shifts        WorkShift[] @relation("ShiftStaff")
-  createdShifts WorkShift[] @relation("ShiftCreatedBy")
+  shifts         WorkShift[]     @relation("ShiftStaff")
+  createdShifts  WorkShift[]     @relation("ShiftCreatedBy")
+  stockMovements StockMovement[]
 
   lastLoginAt      DateTime?
   // Chống dò mật khẩu: sai 5 lần liên tiếp thì khóa đăng nhập 15 phút
@@ -132,21 +160,32 @@ model WorkShift {
 
 // ───────────────────────── Dịch vụ ─────────────────────────
 
-// Dịch vụ (cắt, gội, uốn, nhuộm...). Giá tính bằng VND.
+// Dịch vụ dùng chung cả chuỗi. Giá tính bằng VND.
 model Service {
-  id              String   @id @default(cuid())
+  id              String          @id @default(cuid())
   name            String
-  price           Int
-  durationMinutes Int      @default(30)
-  isActive        Boolean  @default(true)
-  branchId        String
-  branch          Branch   @relation(fields: [branchId], references: [id])
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  category        ServiceCategory @default(CUT)
+  price           Int // giá chung cả chuỗi
+  isPriceFrom     Boolean         @default(false) // "từ 250k": thu ngân nhập giá thật khi tính tiền
+  durationMinutes Int             @default(30)
+  isActive        Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
 
-  commissions ServiceCommission[]
+  commissions  ServiceCommission[]
+  branchPrices ServiceBranchPrice[]
+}
 
-  @@index([branchId])
+// Giá riêng của một chi nhánh (không có dòng nào = dùng giá chung)
+model ServiceBranchPrice {
+  id        String  @id @default(cuid())
+  serviceId String
+  service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  branchId  String
+  branch    Branch  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  price     Int
+
+  @@unique([serviceId, branchId])
 }
 
 // Hoa hồng theo DỊCH VỤ × CHỨC DANH
@@ -159,6 +198,69 @@ model ServiceCommission {
   ratePercent Int // 0–100
 
   @@unique([serviceId, position])
+}
+
+// ───────────────────────── Sản phẩm & tồn kho ─────────────────────────
+
+// Hàng bán lẻ: sáp, gôm... dùng chung cả chuỗi, tồn kho tính riêng từng chi nhánh
+model Product {
+  id                String          @id @default(cuid())
+  name              String
+  category          ProductCategory @default(OTHER)
+  brand             String?
+  price             Int // giá bán chung
+  costPrice         Int? // giá nhập, chỉ Admin thấy
+  commissionPercent Int             @default(10) // hoa hồng cho người bán được hàng
+  lowStockAt        Int             @default(3) // còn từng này trở xuống thì báo sắp hết
+  isActive          Boolean         @default(true)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  branchPrices ProductBranchPrice[]
+  stocks       ProductStock[]
+  movements    StockMovement[]
+}
+
+model ProductBranchPrice {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  branchId  String
+  branch    Branch  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  price     Int
+
+  @@unique([productId, branchId])
+}
+
+// Số đang có. Luôn sửa kèm một dòng StockMovement để còn tra lại được.
+model ProductStock {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  branchId  String
+  branch    Branch   @relation(fields: [branchId], references: [id])
+  quantity  Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([productId, branchId])
+}
+
+model StockMovement {
+  id          String            @id @default(cuid())
+  productId   String
+  product     Product           @relation(fields: [productId], references: [id])
+  branchId    String
+  branch      Branch            @relation(fields: [branchId], references: [id])
+  type        StockMovementType
+  change      Int // + nhập, - bán / hao hụt
+  balance     Int // còn lại sau thao tác
+  note        String?
+  createdById String?
+  createdBy   User?             @relation(fields: [createdById], references: [id])
+  createdAt   DateTime          @default(now())
+
+  @@index([productId, createdAt])
+  @@index([branchId, createdAt])
 }
 
 // ───────────────────────── Khách hàng ─────────────────────────

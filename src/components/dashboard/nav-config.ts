@@ -3,6 +3,7 @@ import {
   CalendarClock,
   CalendarRange,
   LayoutDashboard,
+  Package,
   Receipt,
   Scissors,
   Settings,
@@ -46,7 +47,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Cửa hàng",
     items: [
-      { title: "Dịch vụ & giá", href: "/services", icon: Scissors, soon: true },
+      { title: "Dịch vụ & giá", href: "/services", icon: Scissors, roles: ["ADMIN", "MANAGER"] },
+      { title: "Sản phẩm & kho", href: "/products", icon: Package, roles: ["ADMIN", "MANAGER"] },
       { title: "Chi nhánh", href: "/branches", icon: Store, roles: ["ADMIN", "MANAGER"] },
       { title: "Báo cáo", href: "/reports", icon: BarChart3, soon: true },
       { title: "Cài đặt", href: "/settings", icon: Settings, soon: true },

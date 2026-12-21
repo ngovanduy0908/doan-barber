@@ -58,13 +58,13 @@ async function Overview() {
   const [branchCount, staffCount, services] = await Promise.all([
     prisma.branch.count({ where: { isActive: true } }),
     prisma.user.count({ where: { isActive: true, role: { not: "ADMIN" } } }),
-    prisma.service.findMany({ where: { isActive: true }, orderBy: { price: "asc" }, include: { branch: true } }),
+    prisma.service.findMany({ where: { isActive: true }, orderBy: [{ category: "asc" }, { createdAt: "asc" }] }),
   ]);
 
   const stats = [
     { label: "Chi nhánh", value: branchCount, icon: Store },
     { label: "Nhân viên đang làm", value: staffCount, icon: Users, href: "/staff" },
-    { label: "Dịch vụ", value: services.length, icon: Scissors },
+    { label: "Dịch vụ", value: services.length, icon: Scissors, href: "/services" },
   ];
 
   return (
@@ -91,7 +91,7 @@ async function Overview() {
       <Card>
         <CardHeader>
           <CardTitle>Bảng giá dịch vụ</CardTitle>
-          <CardDescription>Giá mẫu, sẽ chỉnh ở trang Dịch vụ & giá</CardDescription>
+          <CardDescription>Giá chung cả chuỗi</CardDescription>
         </CardHeader>
         <CardContent>
           <ul className="divide-y">
@@ -101,7 +101,7 @@ async function Overview() {
                   {s.name}
                   <span className="ml-2 text-sm text-muted-foreground">{s.durationMinutes} phút</span>
                 </span>
-                <span className="font-medium tabular-nums">{vnd.format(s.price)}</span>
+                <span className="font-medium tabular-nums">{s.isPriceFrom && "từ "}{vnd.format(s.price)}</span>
               </li>
             ))}
           </ul>
