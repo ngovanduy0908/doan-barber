@@ -7,9 +7,10 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { canEditBranches } from "@/lib/permissions";
-import { normalizeShopPhone } from "@/lib/phone";
+import { findDivision } from "@/lib/divisions";
+import { inVietnam } from "@/lib/geo";
 
-export type BranchFieldErrors = Partial<Record<"name" | "address" | "phone" | "openTime" | "closeTime", string>>;
+export type BranchFieldErrors = Partial<Record<"name" | "address" | "provinceCode" | "wardCode" | "location" | "openTime" | "closeTime", string>>;
 export type BranchActionResult = { ok: true; message: string } | { ok: false; error: string; fieldErrors?: BranchFieldErrors };
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -17,7 +18,9 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const branchSchema = z.object({
   name: z.string().trim().min(2, "Nhập tên chi nhánh (ít nhất 2 ký tự)").max(80, "Tên quá dài"),
   address: z.string().trim().max(200, "Địa chỉ quá dài").optional().default(""),
-  phone: z.string().trim().optional().default(""),
+  provinceCode: z.number().int().nullable(),
+  wardCode: z.number().int().nullable(),
+  location: z.object({ lat: z.number(), lng: z.number() }).refine(inVietnam, "Vị trí nằm ngoài Việt Nam").nullable(),
   openTime: z.string().regex(TIME, "Giờ không hợp lệ"),
   closeTime: z.string().regex(TIME, "Giờ không hợp lệ"),
 });
@@ -103,10 +106,21 @@ async function isAdmin() {
   return canEditBranches(await getCurrentUser());
 }
 
+type BranchData = {
+  name: string;
+  address: string | null;
+  provinceCode: number | null;
+  wardCode: number | null;
+  latitude: number | null;
+  longitude: number | null;
+  openTime: string;
+  closeTime: string;
+};
+
 async function validate(
   input: BranchInput,
   excludeId?: string,
-): Promise<{ ok: true; data: { name: string; address: string | null; phone: string | null; openTime: string; closeTime: string } } | { ok: false; result: BranchActionResult }> {
+): Promise<{ ok: true; data: BranchData } | { ok: false; result: BranchActionResult }> {
   const parsed = branchSchema.safeParse(input);
   const fieldErrors: BranchFieldErrors = {};
   if (!parsed.success) {
@@ -118,8 +132,9 @@ async function validate(
   }
   const d = parsed.data;
 
-  const phone = d.phone ? normalizeShopPhone(d.phone) : null;
-  if (d.phone && !phone) fieldErrors.phone = "Số không hợp lệ (vd 0901 234 567 hoặc 028 3812 3456)";
+  const { province, ward } = findDivision(d.provinceCode, d.wardCode);
+  if (d.provinceCode !== null && !province) fieldErrors.provinceCode = "Tỉnh thành không hợp lệ";
+  else if (province && !ward) fieldErrors.wardCode = "Chọn xã / phường";
   if (d.closeTime <= d.openTime) fieldErrors.closeTime = "Giờ đóng cửa phải sau giờ mở cửa";
 
   const same = await prisma.branch.findFirst({
@@ -129,5 +144,17 @@ async function validate(
   if (same) fieldErrors.name = "Đã có chi nhánh trùng tên này";
 
   if (Object.keys(fieldErrors).length) return { ok: false, result: { ok: false, error: "Kiểm tra lại các ô được đánh dấu đỏ.", fieldErrors } };
-  return { ok: true, data: { name: d.name, address: d.address || null, phone, openTime: d.openTime, closeTime: d.closeTime } };
+  return {
+    ok: true,
+    data: {
+      name: d.name,
+      address: d.address || null,
+      provinceCode: province?.code ?? null,
+      wardCode: ward?.code ?? null,
+      latitude: d.location?.lat ?? null,
+      longitude: d.location?.lng ?? null,
+      openTime: d.openTime,
+      closeTime: d.closeTime,
+    },
+  };
 }

@@ -1,10 +1,15 @@
 import type { Position } from "@/generated/prisma/enums";
+import type { LatLng } from "@/lib/geo";
 
 export type BranchRow = {
   id: string;
   name: string;
-  address: string | null;
-  phone: string | null;
+  address: string | null; // số nhà, tên đường
+  provinceCode: number | null;
+  wardCode: number | null;
+  fullAddress: string | null; // ghép cả xã/phường, tỉnh
+  location: LatLng | null; // vị trí chấm trên bản đồ
+  managerPhones: { name: string; phone: string }[]; // hotline, ưu tiên hơn số chủ chuỗi
   openTime: string;
   closeTime: string;
   isActive: boolean;

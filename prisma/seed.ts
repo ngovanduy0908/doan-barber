@@ -51,7 +51,7 @@ async function seedSampleData() {
   }
 
   const branch = await prisma.branch.create({
-    data: { name: "Đoàn Barber - Chi nhánh 1", address: "(cập nhật địa chỉ)" },
+    data: { name: "Đoàn Barber - Chi nhánh 1" },
   });
 
   const services = [

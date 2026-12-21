@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   Crown,
+  ExternalLink,
   Loader2,
   MapPin,
   MoreHorizontal,
@@ -27,6 +28,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { formatPhone } from "@/lib/format";
+import { googleEmbedUrl, googleMapsUrl } from "@/lib/geo";
 import { POSITION_LABEL } from "@/lib/labels";
 import type { Position } from "@/generated/prisma/enums";
 import { POSITION_STYLE } from "../staff/staff-badges";
@@ -39,7 +41,7 @@ type Notice = { tone: "success" | "error"; text: string } | null;
 
 const POSITIONS: Position[] = ["MAIN_BARBER", "ASSISTANT_BARBER", "SHAMPOO", "RECEPTIONIST"];
 
-export function BranchesView({ branches, canEdit }: { branches: BranchRow[]; canEdit: boolean }) {
+export function BranchesView({ branches, ownerPhone, canEdit }: { branches: BranchRow[]; ownerPhone: string | null; canEdit: boolean }) {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<BranchRow | null>(null);
   const [confirm, setConfirm] = useState<ConfirmAction>(null);
@@ -136,6 +138,7 @@ export function BranchesView({ branches, canEdit }: { branches: BranchRow[]; can
             <motion.div key={b.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}>
               <BranchCard
                 branch={b}
+                ownerPhone={ownerPhone}
                 now={now}
                 canEdit={canEdit}
                 onEdit={() => {
@@ -154,6 +157,7 @@ export function BranchesView({ branches, canEdit }: { branches: BranchRow[]; can
           open={formOpen}
           onOpenChange={setFormOpen}
           branch={editing}
+          ownerPhone={ownerPhone}
           onSaved={(msg) => setNotice({ tone: "success", text: msg })}
         />
       )}
@@ -166,19 +170,26 @@ export function BranchesView({ branches, canEdit }: { branches: BranchRow[]; can
 
 function BranchCard({
   branch: b,
+  ownerPhone,
   now,
   canEdit,
   onEdit,
   onConfirm,
 }: {
   branch: BranchRow;
+  ownerPhone: string | null;
   now: number | null;
   canEdit: boolean;
   onEdit: () => void;
   onConfirm: (a: ConfirmAction) => void;
 }) {
   const openNow = now !== null && b.isActive ? isOpenAt(now, b.openTime, b.closeTime) : null;
-  const mapUrl = b.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.address)}` : null;
+  const mapUrl = b.location ? googleMapsUrl(`${b.location.lat},${b.location.lng}`) : b.fullAddress ? googleMapsUrl(b.fullAddress) : null;
+  // Hotline là số quản lý chi nhánh; số chủ chuỗi hiện sau
+  const phones = [
+    ...b.managerPhones.map((m) => ({ phone: m.phone, label: "Hotline" })),
+    ...(ownerPhone && !b.managerPhones.some((m) => m.phone === ownerPhone) ? [{ phone: ownerPhone, label: "Chủ chuỗi" }] : []),
+  ];
 
   return (
     <Card className={cn("h-full gap-0 overflow-hidden p-0 transition hover:shadow-md", !b.isActive && "opacity-70")}>
@@ -241,19 +252,24 @@ function BranchCard({
       {/* Thông tin */}
       <div className="flex flex-1 flex-col gap-3 px-5 py-4 text-sm">
         <InfoLine icon={MapPin}>
-          {b.address ? (
+          {b.fullAddress ? (
             <a href={mapUrl!} target="_blank" rel="noreferrer" className="hover:text-primary hover:underline">
-              {b.address}
+              {b.fullAddress}
             </a>
           ) : (
             <span className="text-muted-foreground italic">Chưa có địa chỉ</span>
           )}
         </InfoLine>
         <InfoLine icon={Phone}>
-          {b.phone ? (
-            <a href={`tel:${b.phone}`} className="tabular-nums hover:text-primary">
-              {formatPhone(b.phone)}
-            </a>
+          {phones.length ? (
+            phones.map((p) => (
+              <div key={p.phone} className="flex flex-wrap items-baseline gap-x-2">
+                <a href={`tel:${p.phone}`} className={cn("tabular-nums hover:text-primary", p === phones[0] && "font-medium")}>
+                  {formatPhone(p.phone)}
+                </a>
+                <span className="text-xs text-muted-foreground">{p.label}</span>
+              </div>
+            ))
           ) : (
             <span className="text-muted-foreground italic">Chưa có số điện thoại</span>
           )}
@@ -267,6 +283,22 @@ function BranchCard({
         <InfoLine icon={Crown}>
           {b.managers.length ? <span>Quản lý: <b className="font-medium">{b.managers.join(", ")}</b></span> : <span className="text-muted-foreground italic">Chưa có quản lý</span>}
         </InfoLine>
+
+        {/* Vị trí cửa hàng */}
+        {b.location ? (
+          <div className="overflow-hidden rounded-lg border">
+            <iframe src={googleEmbedUrl(b.location)} title={`Bản đồ ${b.name}`} loading="lazy" className="block h-40 w-full border-0 bg-muted" />
+            <a href={mapUrl!} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 border-t py-2 text-xs font-medium hover:bg-muted">
+              <ExternalLink className="size-3.5" /> Mở trong Google Maps
+            </a>
+          </div>
+        ) : (
+          canEdit && (
+            <button type="button" onClick={onEdit} className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed py-3 text-xs text-muted-foreground hover:border-primary hover:text-primary">
+              <MapPin className="size-3.5" /> Chấm vị trí cửa hàng trên bản đồ
+            </button>
+          )
+        )}
 
         {/* Thành phần nhân sự */}
         <div className="mt-auto rounded-lg border bg-muted/30 p-3">

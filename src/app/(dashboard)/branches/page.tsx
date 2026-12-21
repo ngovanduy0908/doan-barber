@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { Skeleton } from "@/components/ui/skeleton";
 import { prisma } from "@/lib/prisma";
+import { fullAddress } from "@/lib/divisions";
 import { requireRole } from "@/lib/auth";
 import { BRANCH_VIEW_ROLES, canEditBranches } from "@/lib/permissions";
 import type { Position } from "@/generated/prisma/enums";
@@ -25,36 +26,45 @@ async function BranchesData() {
   const viewer = await requireRole(BRANCH_VIEW_ROLES);
   const scope = viewer.role === "ADMIN" ? {} : { id: viewer.homeBranchId ?? "__none__" };
 
-  const branches = await prisma.branch.findMany({
-    where: scope,
-    orderBy: [{ isActive: "desc" }, { createdAt: "asc" }],
-    include: {
-      homeStaff: { where: { isActive: true }, select: { fullName: true, role: true, position: true } },
-      _count: { select: { homeStaff: true, shifts: true, services: true, customers: true } },
-    },
-  });
+  // Số chủ chuỗi lấy thẳng từ tài khoản admin cố định, đổi số là mọi chi nhánh đổi theo
+  const [owner, branches] = await Promise.all([
+    prisma.user.findFirst({ where: { isSystemAdmin: true }, select: { phone: true } }),
+    prisma.branch.findMany({
+      where: scope,
+      orderBy: [{ isActive: "desc" }, { createdAt: "asc" }],
+      include: {
+        homeStaff: { where: { isActive: true }, orderBy: { createdAt: "asc" }, select: { fullName: true, role: true, position: true, phone: true } },
+        _count: { select: { homeStaff: true, shifts: true, services: true, customers: true } },
+      },
+    }),
+  ]);
 
   const rows: BranchRow[] = branches.map((b) => {
     const byPosition: Partial<Record<Position, number>> = {};
     for (const s of b.homeStaff) if (s.position) byPosition[s.position] = (byPosition[s.position] ?? 0) + 1;
     const c = b._count;
+    const managers = b.homeStaff.filter((s) => s.role === "MANAGER");
     return {
       id: b.id,
       name: b.name,
       address: b.address,
-      phone: b.phone,
+      provinceCode: b.provinceCode,
+      wardCode: b.wardCode,
+      fullAddress: fullAddress(b),
+      location: b.latitude !== null && b.longitude !== null ? { lat: b.latitude, lng: b.longitude } : null,
+      managerPhones: managers.flatMap((s) => (s.phone ? [{ name: s.fullName, phone: s.phone }] : [])),
       openTime: b.openTime,
       closeTime: b.closeTime,
       isActive: b.isActive,
       createdAt: b.createdAt.toISOString(),
       activeStaff: b.homeStaff.length,
       byPosition,
-      managers: b.homeStaff.filter((s) => s.role === "MANAGER").map((s) => s.fullName),
+      managers: managers.map((s) => s.fullName),
       hasData: c.homeStaff + c.shifts + c.services + c.customers > 0,
     };
   });
 
-  return <BranchesView branches={rows} canEdit={canEditBranches(viewer)} />;
+  return <BranchesView branches={rows} ownerPhone={owner?.phone ?? null} canEdit={canEditBranches(viewer)} />;
 }
 
 function BranchesSkeleton() {

@@ -1,30 +1,35 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { AlertCircle, Info, Loader2, Store } from "lucide-react";
+import { useMemo, useState, useTransition } from "react";
+import { AlertCircle, Info, Loader2, Phone, Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { normalizeShopPhone } from "@/lib/phone";
+import { SearchSelect } from "@/components/ui/search-select";
+import { formatPhone } from "@/lib/format";
 import { createBranch, updateBranch } from "./actions";
+import { LocationPicker } from "./location-picker";
 import type { BranchRow } from "./types";
+import { useDivisions } from "./use-divisions";
 
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   branch: BranchRow | null; // null = thêm mới
+  ownerPhone: string | null; // số chủ chuỗi
   onSaved: (message: string) => void;
 };
 
-export function BranchFormSheet({ open, onOpenChange, branch, onSaved }: Props) {
+export function BranchFormSheet({ open, onOpenChange, branch, ownerPhone, onSaved }: Props) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full gap-0 p-0 data-[side=right]:sm:max-w-md">
+      <SheetContent className="w-full gap-0 p-0 data-[side=right]:sm:max-w-lg">
         {open && (
           <BranchForm
             key={branch?.id ?? "new"}
             branch={branch}
+            ownerPhone={ownerPhone}
             onCancel={() => onOpenChange(false)}
             onDone={(msg) => {
               onOpenChange(false);
@@ -37,21 +42,45 @@ export function BranchFormSheet({ open, onOpenChange, branch, onSaved }: Props) 
   );
 }
 
-function BranchForm({ branch, onCancel, onDone }: { branch: BranchRow | null; onCancel: () => void; onDone: (msg: string) => void }) {
+const HCM_CODE = 79;
+
+function BranchForm({
+  branch,
+  ownerPhone,
+  onCancel,
+  onDone,
+}: {
+  branch: BranchRow | null;
+  ownerPhone: string | null;
+  onCancel: () => void;
+  onDone: (msg: string) => void;
+}) {
   const isEdit = !!branch;
   const [name, setName] = useState(branch?.name ?? "Đoàn Barber - ");
   const [address, setAddress] = useState(branch?.address ?? "");
-  const [phone, setPhone] = useState(branch?.phone ?? "");
+  const [provinceCode, setProvinceCode] = useState(branch?.provinceCode ?? null);
+  const [wardCode, setWardCode] = useState(branch?.wardCode ?? null);
+  const [location, setLocation] = useState(branch?.location ?? null);
+  const divisions = useDivisions();
+  const province = divisions?.find((p) => p.code === provinceCode);
+  const ward = province?.wards.find((w) => w.code === wardCode);
+  const provinceOptions = useMemo(
+    () => (divisions ?? []).map((p) => ({ value: p.code, label: p.name, keywords: p.code === HCM_CODE ? "tphcm tp.hcm hcm sai gon" : undefined })),
+    [divisions],
+  );
+  const wardOptions = useMemo(() => (province?.wards ?? []).map((w) => ({ value: w.code, label: w.name })), [province]);
   const [openTime, setOpenTime] = useState(branch?.openTime ?? "08:00");
   const [closeTime, setCloseTime] = useState(branch?.closeTime ?? "21:00");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  const clearError = (key: string) => setErrors((e) => ({ ...e, [key]: "" }));
+
   function validate() {
     const e: Record<string, string> = {};
     if (name.trim().length < 2) e.name = "Nhập tên chi nhánh (ít nhất 2 ký tự)";
-    if (phone.trim() && !normalizeShopPhone(phone)) e.phone = "Số không hợp lệ (vd 0901 234 567 hoặc 028 3812 3456)";
+    if (provinceCode !== null && wardCode === null) e.wardCode = "Chọn xã / phường";
     if (!openTime) e.openTime = "Chọn giờ mở cửa";
     if (!closeTime) e.closeTime = "Chọn giờ đóng cửa";
     else if (openTime && closeTime <= openTime) e.closeTime = "Giờ đóng cửa phải sau giờ mở cửa";
@@ -63,7 +92,7 @@ function BranchForm({ branch, onCancel, onDone }: { branch: BranchRow | null; on
     ev.preventDefault();
     setServerError(null);
     if (!validate()) return;
-    const data = { name: name.trim(), address: address.trim(), phone: phone.trim(), openTime, closeTime };
+    const data = { name: name.trim(), address: address.trim(), provinceCode, wardCode, location, openTime, closeTime };
     startTransition(async () => {
       const r = isEdit ? await updateBranch(branch.id, data) : await createBranch(data);
       if (r.ok) return onDone(r.message);
@@ -90,12 +119,65 @@ function BranchForm({ branch, onCancel, onDone }: { branch: BranchRow | null; on
         <Field label="Tên chi nhánh" htmlFor="name" error={errors.name} required hint="Tên hiện trên hóa đơn, lịch hẹn và trang Nhân viên.">
           <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Đoàn Barber - Quận 3" aria-invalid={!!errors.name} className="h-9" autoFocus />
         </Field>
-        <Field label="Địa chỉ" htmlFor="address" error={errors.address}>
-          <Input id="address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="123 Lê Lợi, Phường Bến Thành, TP.HCM" className="h-9" />
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Tỉnh / thành phố" htmlFor="province" error={errors.provinceCode}>
+            <SearchSelect
+              id="province"
+              value={provinceCode}
+              onValueChange={(v) => {
+                if (v === provinceCode) return;
+                setProvinceCode(v);
+                setWardCode(null);
+                clearError("wardCode");
+              }}
+              options={provinceOptions}
+              placeholder={divisions ? "Gõ để tìm" : "Đang tải…"}
+              invalid={!!errors.provinceCode}
+              disabled={!divisions}
+            />
+          </Field>
+          <Field label="Xã / phường" htmlFor="ward" error={errors.wardCode}>
+            <SearchSelect
+              key={provinceCode ?? "none"}
+              id="ward"
+              value={wardCode}
+              onValueChange={(v) => {
+                setWardCode(v);
+                clearError("wardCode");
+              }}
+              options={wardOptions}
+              placeholder={province ? "Gõ để tìm" : "Chọn tỉnh trước"}
+              invalid={!!errors.wardCode}
+              disabled={!province}
+            />
+          </Field>
+        </div>
+        <Field label="Số nhà, tên đường" htmlFor="address" error={errors.address}>
+          <Input id="address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="42 Đàm Quang Trung" className="h-9" />
         </Field>
-        <Field label="Số điện thoại cửa hàng" htmlFor="phone" error={errors.phone}>
-          <Input id="phone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0901 234 567" aria-invalid={!!errors.phone} className="h-9" />
-        </Field>
+
+        <div className="space-y-1.5">
+          <Label>Vị trí trên bản đồ</Label>
+          <LocationPicker
+            value={location}
+            onChange={setLocation}
+            street={address.trim()}
+            area={[ward?.name, province?.name].filter(Boolean).join(", ")}
+          />
+          {errors.location && <p className="text-xs text-destructive">{errors.location}</p>}
+        </div>
+
+        <div className="space-y-1.5">
+          <Label>Số điện thoại</Label>
+          <div className="space-y-1.5 rounded-lg border bg-muted/30 p-3 text-sm">
+            {(branch?.managerPhones ?? []).map((m) => (
+              <PhoneLine key={m.phone} phone={m.phone} label={`Hotline · ${m.name}`} />
+            ))}
+            {ownerPhone ? <PhoneLine phone={ownerPhone} label="Chủ chuỗi" /> : <p className="text-muted-foreground">Tài khoản chủ chuỗi chưa có số điện thoại.</p>}
+          </div>
+          <p className="text-xs text-muted-foreground">Số lấy tự động. Khi chi nhánh có quản lý, số của quản lý sẽ thành hotline.</p>
+        </div>
 
         <div className="space-y-1.5">
           <Label>
@@ -138,6 +220,16 @@ function BranchForm({ branch, onCancel, onDone }: { branch: BranchRow | null; on
         </Button>
       </SheetFooter>
     </form>
+  );
+}
+
+function PhoneLine({ phone, label }: { phone: string; label: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <Phone className="size-4 shrink-0 text-muted-foreground" />
+      <span className="font-medium tabular-nums">{formatPhone(phone)}</span>
+      <span className="min-w-0 truncate text-xs text-muted-foreground">{label}</span>
+    </div>
   );
 }
 
