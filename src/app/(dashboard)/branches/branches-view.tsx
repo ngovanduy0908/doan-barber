@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore, useTransition } from "react";
+import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
 import { motion } from "motion/react";
 import {
@@ -17,6 +17,7 @@ import {
   Plus,
   Power,
   PowerOff,
+  Search,
   Store,
   Trash2,
   Users,
@@ -26,6 +27,11 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { PaginationBar } from "@/components/ui/pagination-bar";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { usePagination } from "@/hooks/use-pagination";
+import { plainText } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { formatPhone } from "@/lib/format";
 import { googleEmbedUrl, googleMapsUrl } from "@/lib/geo";
@@ -37,8 +43,10 @@ import { BranchFormSheet } from "./branch-form-sheet";
 import type { BranchRow } from "./types";
 
 type ConfirmAction = { kind: "close" | "reopen" | "delete"; branch: BranchRow } | null;
+type StatusFilter = "all" | "active" | "closed";
 type Notice = { tone: "success" | "error"; text: string } | null;
 
+const PAGE_SIZES = [5, 10, 20, 50];
 const POSITIONS: Position[] = ["MAIN_BARBER", "ASSISTANT_BARBER", "SHAMPOO", "RECEPTIONIST"];
 
 export function BranchesView({ branches, ownerPhone, canEdit }: { branches: BranchRow[]; ownerPhone: string | null; canEdit: boolean }) {
@@ -48,6 +56,18 @@ export function BranchesView({ branches, ownerPhone, canEdit }: { branches: Bran
   const [notice, setNotice] = useState<Notice>(null);
   const [pending, startTransition] = useTransition();
   const now = useVietnamMinutes();
+
+  // ── Bộ lọc ──
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState<StatusFilter>("all");
+  const filtered = useMemo(() => {
+    const term = plainText(q);
+    return branches.filter((b) => {
+      if (status !== "all" && b.isActive !== (status === "active")) return false;
+      return !term || plainText([b.name, b.fullAddress, ...b.managers].join(" ")).includes(term);
+    });
+  }, [branches, q, status]);
+  const { pageItems, paging } = usePagination(filtered, { storageKey: "branches", filterKey: `${q}|${status}`, sizes: PAGE_SIZES });
 
   const active = branches.filter((b) => b.isActive);
   const stats = [
@@ -70,7 +90,7 @@ export function BranchesView({ branches, ownerPhone, canEdit }: { branches: Bran
   };
 
   return (
-    <div className="flex flex-col gap-6 p-4 sm:p-6">
+    <div className="flex flex-col gap-6 p-4 sm:p-6 fit:h-[calc(100svh-3.5rem)] fit:gap-5">
       {/* ── Tiêu đề ── */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -133,23 +153,59 @@ export function BranchesView({ branches, ownerPhone, canEdit }: { branches: Bran
           )}
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {branches.map((b, i) => (
-            <motion.div key={b.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}>
-              <BranchCard
-                branch={b}
-                ownerPhone={ownerPhone}
-                now={now}
-                canEdit={canEdit}
-                onEdit={() => {
-                  setEditing(b);
-                  setFormOpen(true);
-                }}
-                onConfirm={setConfirm}
-              />
-            </motion.div>
-          ))}
-        </div>
+        <Card data-paged-list className="scroll-mt-16 gap-0 overflow-hidden p-0 fit:min-h-104 fit:flex-1">
+          {/* Quản lý chỉ có một chi nhánh nên không cần lọc, phân trang */}
+          {canEdit && (
+            <div className="flex shrink-0 flex-col gap-3 border-b p-3 sm:flex-row sm:items-center sm:p-4">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm theo tên, địa chỉ, quản lý…" aria-label="Tìm chi nhánh" className="h-9 pl-9" />
+              </div>
+              <Tabs value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
+                <TabsList>
+                  <TabsTrigger value="all">Tất cả</TabsTrigger>
+                  <TabsTrigger value="active">Hoạt động</TabsTrigger>
+                  <TabsTrigger value="closed">Tạm đóng</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </div>
+          )}
+          <div key={`${paging.page}-${paging.size}`} className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-muted/20 [scrollbar-width:thin] p-3 sm:p-4">
+            {pageItems.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 py-16 text-center">
+                <p className="font-medium">Không có chi nhánh nào khớp bộ lọc</p>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setQ("");
+                    setStatus("all");
+                  }}
+                >
+                  Xóa bộ lọc
+                </Button>
+              </div>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {pageItems.map((b, i) => (
+                  <motion.div key={b.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}>
+                    <BranchCard
+                      branch={b}
+                      ownerPhone={ownerPhone}
+                      now={now}
+                      canEdit={canEdit}
+                      onEdit={() => {
+                        setEditing(b);
+                        setFormOpen(true);
+                      }}
+                      onConfirm={setConfirm}
+                    />
+                  </motion.div>
+                ))}
+              </div>
+            )}
+          </div>
+          {canEdit && <PaginationBar {...paging} unit="chi nhánh" />}
+        </Card>
       )}
 
       {canEdit && (

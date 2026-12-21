@@ -4,17 +4,10 @@
 import { useMemo } from "react";
 import { Combobox } from "@base-ui/react/combobox";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
+import { plainText } from "@/lib/text";
 import { cn } from "@/lib/utils";
 
 export type SearchOption = { value: number; label: string; keywords?: string };
-
-const plain = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/gi, "d")
-    .toLowerCase()
-    .trim();
 
 export function SearchSelect({
   id,
@@ -33,7 +26,7 @@ export function SearchSelect({
   invalid?: boolean;
   disabled?: boolean;
 }) {
-  const index = useMemo(() => new Map(options.map((o) => [o.value, plain(`${o.label} ${o.keywords ?? ""}`)])), [options]);
+  const index = useMemo(() => new Map(options.map((o) => [o.value, plainText(`${o.label} ${o.keywords ?? ""}`)])), [options]);
   const selected = options.find((o) => o.value === value) ?? null;
 
   return (
@@ -42,7 +35,7 @@ export function SearchSelect({
       value={selected}
       onValueChange={(o: SearchOption | null) => onValueChange(o?.value ?? null)}
       isItemEqualToValue={(a: SearchOption, b: SearchOption) => a.value === b.value}
-      filter={(o: SearchOption, query) => (index.get(o.value) ?? "").includes(plain(query))}
+      filter={(o: SearchOption, query) => (index.get(o.value) ?? "").includes(plainText(query))}
       autoHighlight
       disabled={disabled}
     >

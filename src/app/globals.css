@@ -3,6 +3,8 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* Màn hình đủ rộng và cao: trang vừa khít màn hình, chỉ danh sách bên trong cuộn */
+@custom-variant fit (@media (min-width: 48rem) and (min-height: 36rem));
 
 @theme inline {
   --color-background: var(--background);

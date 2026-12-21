@@ -49,6 +49,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { PaginationBar } from "@/components/ui/pagination-bar";
+import { usePagination } from "@/hooks/use-pagination";
+import { plainText } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { formatDateTime, formatPhone } from "@/lib/format";
 import { POSITION_LABEL, ROLE_LABEL } from "@/lib/labels";
@@ -64,6 +67,7 @@ type ConfirmAction = { kind: "lock" | "unlock" | "reset"; staff: StaffRow } | nu
 type Notice = { tone: "success" | "error" | "warning"; text: string } | null;
 
 const ALL = "all";
+const PAGE_SIZES = [5, 10, 20, 50];
 
 export function StaffView({
   staff,
@@ -119,10 +123,10 @@ export function StaffView({
   ];
 
   const filtered = useMemo(() => {
-    const term = normalize(q);
+    const term = plainText(q);
     return staff.filter((s) => {
       if (term) {
-        const hay = normalize(`${s.fullName} ${s.phone ?? ""} ${s.email ?? ""}`);
+        const hay = plainText(`${s.fullName} ${s.phone ?? ""} ${s.email ?? ""}`);
         if (!hay.includes(term) && !(s.phone ?? "").includes(q.replace(/\D/g, "") || "␀")) return false;
       }
       if (branch !== ALL && s.homeBranch?.id !== branch) return false;
@@ -133,6 +137,12 @@ export function StaffView({
       return true;
     });
   }, [staff, q, branch, position, role, status]);
+
+  const { pageItems, paging } = usePagination(filtered, {
+    storageKey: "staff",
+    filterKey: [q, branch, position, role, status].join("|"),
+    sizes: PAGE_SIZES,
+  });
 
   const hasFilter = q || branch !== ALL || position !== ALL || role !== ALL || status !== "all";
   const clearFilters = () => {
@@ -153,7 +163,7 @@ export function StaffView({
   };
 
   return (
-    <div className="flex flex-col gap-6 p-4 sm:p-6">
+    <div className="flex flex-col gap-6 p-4 sm:p-6 fit:h-[calc(100svh-3.5rem)] fit:gap-5">
       {/* ── Tiêu đề ── */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -190,7 +200,7 @@ export function StaffView({
       )}
 
       {/* ── Thẻ thống kê (bấm để lọc nhanh) ── */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
+      <div className="grid shrink-0 grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5 fit:grid-cols-5 fit:max-lg:gap-2">
         {stats.map((s, i) => {
           const selected =
             (s.key === "locked" && status === "locked") ||
@@ -210,14 +220,14 @@ export function StaffView({
                 else if (s.key !== ALL) setPosition(s.key);
               }}
               className={cn(
-                "group relative overflow-hidden rounded-xl border bg-card p-4 text-left shadow-xs transition-colors hover:border-primary/50",
+                "group relative overflow-hidden rounded-xl border bg-card p-4 text-left shadow-xs transition-colors hover:border-primary/50 fit:max-lg:p-3",
                 selected && "border-primary ring-2 ring-primary/20",
-                i === 0 && "col-span-2 lg:col-span-1",
+                i === 0 && "col-span-2 lg:col-span-1 fit:col-span-1",
               )}
             >
               <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">{s.label}</span>
-                <s.icon className={cn("size-4", s.tone)} />
+                <span className="text-sm text-muted-foreground fit:max-lg:text-xs">{s.label}</span>
+                <s.icon className={cn("size-4 shrink-0 fit:max-lg:hidden", s.tone)} />
               </div>
               <div className="mt-2 text-3xl font-semibold tabular-nums">{s.value}</div>
               <span className="absolute inset-x-0 bottom-0 h-0.5 origin-left scale-x-0 bg-primary transition-transform group-hover:scale-x-100" />
@@ -227,8 +237,8 @@ export function StaffView({
       </div>
 
       {/* ── Thanh lọc ── */}
-      <Card className="gap-0 overflow-hidden p-0">
-        <div className="flex flex-col gap-3 border-b p-3 sm:p-4 lg:flex-row lg:items-center">
+      <Card data-paged-list className="scroll-mt-16 gap-0 overflow-hidden p-0 fit:min-h-104 fit:flex-1">
+        <div className="flex shrink-0 flex-col gap-3 border-b p-3 sm:p-4 lg:flex-row lg:items-center">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -266,7 +276,7 @@ export function StaffView({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4">
           <Tabs value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
             <TabsList>
               <TabsTrigger value="all">Tất cả</TabsTrigger>
@@ -291,9 +301,10 @@ export function StaffView({
         ) : (
           <>
             {/* Máy tính: dạng bảng */}
-            <div className="hidden md:block">
-              <Table>
-                <TableHeader>
+            {/* key theo trang: sang trang thì cuộn lại từ đầu */}
+            <div key={`${paging.page}-${paging.size}`} className="hidden min-h-0 flex-1 flex-col md:flex">
+              <Table containerClassName="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+                <TableHeader className="sticky top-0 z-10 bg-card shadow-[inset_0_-1px_0_var(--border)]">
                   <TableRow className="bg-muted/40 hover:bg-muted/40">
                     <TableHead className="pl-4">Nhân viên</TableHead>
                     <TableHead>Liên hệ</TableHead>
@@ -306,7 +317,7 @@ export function StaffView({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filtered.map((s, i) => (
+                  {pageItems.map((s, i) => (
                     <TableRow
                       key={s.id}
                       className={cn("animate-in fade-in-0 slide-in-from-bottom-1 fill-mode-both", !s.isActive && "opacity-60")}
@@ -330,7 +341,7 @@ export function StaffView({
                       <TableCell>
                         <RoleBadge role={s.role} isSystemAdmin={s.isSystemAdmin} />
                       </TableCell>
-                      <TableCell className="text-sm">
+                      <TableCell className="min-w-36 text-sm whitespace-normal">
                         {s.homeBranch?.name ?? <span className="text-muted-foreground">Toàn chuỗi</span>}
                       </TableCell>
                       <TableCell>
@@ -350,7 +361,7 @@ export function StaffView({
 
             {/* Điện thoại: dạng thẻ */}
             <ul className="divide-y md:hidden">
-              {filtered.map((s) => (
+              {pageItems.map((s) => (
                 <li key={s.id} className={cn("flex items-start gap-3 p-3", !s.isActive && "opacity-60")}>
                   <StaffAvatar name={s.fullName} position={s.position} isSystemAdmin={s.isSystemAdmin} className="mt-0.5 size-10" />
                   <div className="min-w-0 flex-1 space-y-1.5">
@@ -371,6 +382,8 @@ export function StaffView({
                 </li>
               ))}
             </ul>
+
+            <PaginationBar {...paging} unit="người" />
           </>
         )}
       </Card>
@@ -405,7 +418,7 @@ function ContactLines({ staff }: { staff: StaffRow }) {
       {staff.email && (
         <a href={`mailto:${staff.email}`} className="flex items-center gap-1.5 text-muted-foreground hover:text-primary">
           <Mail className="size-3.5" />
-          <span className="truncate">{staff.email}</span>
+          <span className="max-w-52 truncate" title={staff.email}>{staff.email}</span>
         </a>
       )}
     </div>
@@ -625,15 +638,4 @@ function EmptyState({ filtered, onClear, onAdd }: { filtered: boolean; onClear: 
 
 function countPos(list: StaffRow[], p: Position) {
   return list.filter((s) => s.isActive && s.position === p).length;
-}
-
-// Bỏ dấu để tìm "tuan" ra "Tuấn"
-function normalize(s: string) {
-  return s
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "D")
-    .toLowerCase()
-    .trim();
 }
