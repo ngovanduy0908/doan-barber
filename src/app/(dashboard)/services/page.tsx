@@ -35,6 +35,7 @@ async function ServicesData() {
         durationMinutes: true,
         isActive: true,
         commissions: { select: { position: true, ratePercent: true }, orderBy: { position: "asc" } },
+        levelExtras: { select: { level: true, amount: true }, orderBy: { level: "asc" } },
         branchPrices: { where: { branch: branchScope }, select: { branchId: true, price: true } },
       },
     }),

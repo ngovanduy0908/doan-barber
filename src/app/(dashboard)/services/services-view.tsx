@@ -297,6 +297,11 @@ function PriceText({ service: s, branch }: { service: ServiceRow; branch: string
         {vnd.format(price)}
       </p>
       {note && <p className="text-xs text-primary">{note}</p>}
+      {s.levelExtras.map((e) => (
+        <p key={e.level} className="text-xs text-muted-foreground tabular-nums">
+          Thợ bậc {e.level}: {vnd.format(price + e.amount)}
+        </p>
+      ))}
     </div>
   );
 }

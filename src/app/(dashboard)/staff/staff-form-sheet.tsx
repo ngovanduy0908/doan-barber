@@ -192,7 +192,7 @@ function StaffForm({
                 ]}
               />
             </Field>
-            <Field label="Bậc thợ" htmlFor="level" hint={isBarber ? undefined : "Chỉ áp dụng cho thợ chính / thợ phụ"}>
+            <Field label="Bậc thợ" htmlFor="level" hint={!isBarber ? "Chỉ áp dụng cho thợ chính / thợ phụ" : position === "MAIN_BARBER" ? "Khách chọn thợ bậc cao thì giá cộng thêm, xem Dịch vụ & giá" : undefined}>
               <SimpleSelect
                 id="level"
                 value={isBarber ? level : ""}

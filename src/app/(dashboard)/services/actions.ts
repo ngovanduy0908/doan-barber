@@ -21,6 +21,11 @@ const serviceSchema = z.object({
     .refine((c) => new Set(c.map((x) => x.position)).size === c.length, "Chức danh bị trùng")
     .refine((c) => c.reduce((n, x) => n + x.ratePercent, 0) <= 100, "Tổng hoa hồng không được quá 100%"),
   branchPrices: branchPricesSchema,
+  levelExtras: z
+    .array(z.object({ level: z.number().int().min(2).max(5), amount: z.number().int().min(0).max(10_000_000, "Tối đa 10.000.000đ") }))
+    .refine((e) => new Set(e.map((x) => x.level)).size === e.length, "Bậc bị trùng")
+    .transform((e) => e.sort((a, b) => a.level - b.level))
+    .refine((e) => e.every((x, i) => i === 0 || x.amount >= e[i - 1].amount), "Bậc cao hơn không được cộng ít hơn bậc thấp"),
 });
 export type ServiceInput = z.input<typeof serviceSchema>;
 
@@ -31,7 +36,7 @@ export async function saveService(id: string | null, input: ServiceInput): Promi
   if (!(await isEditor())) return DENIED;
   const parsed = serviceSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: FORM_ERROR, fieldErrors: fieldErrorsOf(parsed.error) };
-  const { commissions, branchPrices, ...data } = parsed.data;
+  const { commissions, branchPrices, levelExtras, ...data } = parsed.data;
 
   const same = await prisma.service.findFirst({
     where: { name: { equals: data.name, mode: "insensitive" }, ...(id ? { id: { not: id } } : {}) },
@@ -40,16 +45,17 @@ export async function saveService(id: string | null, input: ServiceInput): Promi
   if (same) return { ok: false, error: FORM_ERROR, fieldErrors: { name: "Đã có dịch vụ trùng tên này" } };
 
   const rates = commissions.filter((c) => c.ratePercent > 0);
+  const extras = levelExtras.filter((e) => e.amount > 0);
   const prices = await cleanBranchPrices(branchPrices, data.price);
 
   if (id) {
     if (!(await prisma.service.findUnique({ where: { id }, select: { id: true } }))) return NOT_FOUND;
     await prisma.service.update({
       where: { id },
-      data: { ...data, commissions: { deleteMany: {}, create: rates }, branchPrices: { deleteMany: {}, create: prices } },
+      data: { ...data, commissions: { deleteMany: {}, create: rates }, branchPrices: { deleteMany: {}, create: prices }, levelExtras: { deleteMany: {}, create: extras } },
     });
   } else {
-    await prisma.service.create({ data: { ...data, commissions: { create: rates }, branchPrices: { create: prices } } });
+    await prisma.service.create({ data: { ...data, commissions: { create: rates }, branchPrices: { create: prices }, levelExtras: { create: extras } } });
   }
   revalidatePath("/", "layout");
   return { ok: true, message: id ? `Đã lưu ${data.name}.` : `Đã thêm dịch vụ ${data.name}.` };

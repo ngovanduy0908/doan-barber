@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { SimpleSelect } from "@/components/ui/simple-select";
 import { Switch } from "@/components/ui/switch";
-import { SERVICE_CATEGORY } from "@/lib/catalog";
+import { EXTRA_LEVELS, levelExtra, SERVICE_CATEGORY } from "@/lib/catalog";
 import { vnd } from "@/lib/format";
 import { POSITION_LABEL } from "@/lib/labels";
 import { cn } from "@/lib/utils";
@@ -32,10 +32,13 @@ export function ServiceForm({ service, branches, onCancel, onDone }: Props) {
   const [rates, setRates] = useState<Partial<Record<Position, number | null>>>(() =>
     Object.fromEntries((service?.commissions ?? []).map((c) => [c.position, c.ratePercent])),
   );
+  const [extras, setExtras] = useState<Record<number, number | null>>(() => Object.fromEntries((service?.levelExtras ?? []).map((e) => [e.level, e.amount])));
   const [branchPrices, setBranchPrices] = useState(() => toDraft(service?.branchPrices ?? []));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+
+  const levelExtras = EXTRA_LEVELS.flatMap((level) => (extras[level] ? [{ level, amount: extras[level] }] : []));
 
   function submit() {
     setErrors({});
@@ -51,6 +54,7 @@ export function ServiceForm({ service, branches, onCancel, onDone }: Props) {
           ratePercent ? [{ position, ratePercent }] : [],
         ),
         branchPrices: fromDraft(branchPrices),
+        levelExtras,
       });
       if (r.ok) return onDone(r.message);
       setServerError(r.error);
@@ -92,6 +96,36 @@ export function ServiceForm({ service, branches, onCancel, onDone }: Props) {
         </span>
         <Switch checked={isPriceFrom} onCheckedChange={setIsPriceFrom} />
       </label>
+
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">Cộng thêm khi khách chọn thợ giỏi</legend>
+        <div className="divide-y rounded-lg border">
+          {EXTRA_LEVELS.map((level) => {
+            const inherited = levelExtra(levelExtras, level - 1);
+            return (
+              <label key={level} className="flex items-center gap-3 px-3 py-2 text-sm">
+                <span className="flex-1">Thợ chính bậc {level}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {price && levelExtras.length > 0 ? `= ${vnd.format(price + levelExtra(levelExtras, level))}` : ""}
+                </span>
+                <div className="w-32">
+                  <NumberInput
+                    value={extras[level] ?? null}
+                    onChange={(v) => setExtras({ ...extras, [level]: v })}
+                    max={10_000_000}
+                    placeholder={inherited.toLocaleString("vi-VN")}
+                    suffix="đ"
+                    className="h-8 text-right"
+                  />
+                </div>
+              </label>
+            );
+          })}
+        </div>
+        <p className={errors.levelExtras ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+          {errors.levelExtras ?? "Bậc 1 là giá chung. Để trống thì bằng bậc dưới. Khách không chọn thợ thì vẫn tính giá chung."}
+        </p>
+      </fieldset>
 
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">Hoa hồng cho người làm</legend>

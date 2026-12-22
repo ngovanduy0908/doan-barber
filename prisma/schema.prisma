@@ -102,7 +102,7 @@ model User {
 
   role     Role      @default(STAFF)
   position Position? // Admin / thu ngân thuần có thể không có chức danh
-  // Bậc thợ (1, 2, 3...) – chừa sẵn cho sau này tính giá / hoa hồng theo bậc
+  // Bậc tay nghề 1–5. Khách chọn thợ bậc cao thì giá cộng thêm theo ServiceLevelExtra
   level    Int?
 
   // Tài khoản admin cố định trong .env: không ai xóa / hạ quyền được qua web
@@ -174,6 +174,19 @@ model Service {
 
   commissions  ServiceCommission[]
   branchPrices ServiceBranchPrice[]
+  levelExtras  ServiceLevelExtra[]
+}
+
+// Tiền cộng thêm khi khách CHỌN thợ chính bậc cao (bậc 1 = giá thường, không có dòng).
+// Bậc không có dòng thì lấy theo bậc thấp hơn gần nhất. Khách không chọn thợ thì không cộng.
+model ServiceLevelExtra {
+  id        String  @id @default(cuid())
+  serviceId String
+  service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  level     Int // 2–5
+  amount    Int // VND
+
+  @@unique([serviceId, level])
 }
 
 // Giá riêng của một chi nhánh (không có dòng nào = dùng giá chung)
