@@ -116,6 +116,8 @@ model User {
   shifts         WorkShift[]     @relation("ShiftStaff")
   createdShifts  WorkShift[]     @relation("ShiftCreatedBy")
   stockMovements StockMovement[]
+  daysOff        DayOff[]        @relation("DayOffStaff")
+  createdDaysOff DayOff[]        @relation("DayOffCreatedBy")
 
   lastLoginAt      DateTime?
   // Chống dò mật khẩu: sai 5 lần liên tiếp thì khóa đăng nhập 15 phút
@@ -132,6 +134,8 @@ model User {
 
 // Ca làm theo ngày: hôm nay ai làm ở chi nhánh nào.
 // Dùng cho lịch làm việc, điều động thợ, và chấm công (app nhân viên sau này).
+// Mặc định ai cũng làm cả ngày ở chi nhánh gốc nên KHÔNG có dòng nào ở đây.
+// Chỉ ghi ngày khác thường: đổi giờ hoặc điều động. Lịch thật tính bằng src/lib/schedule.ts
 model WorkShift {
   id       String    @id @default(cuid())
   userId   String
@@ -154,8 +158,44 @@ model WorkShift {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  @@unique([userId, workDate]) // mỗi ngày một người chỉ làm một nơi
   @@index([branchId, workDate])
-  @@index([userId, workDate])
+}
+
+enum DayOffType {
+  MONTHLY // Nghỉ tháng (trong số ngày được nghỉ mỗi tháng)
+  ANNUAL // Phép năm
+  UNPAID // Nghỉ thêm không lương: ốm, việc riêng
+  ABSENT // Nghỉ không báo
+}
+
+model DayOff {
+  id          String     @id @default(cuid())
+  userId      String
+  user        User       @relation("DayOffStaff", fields: [userId], references: [id])
+  offDate     DateTime   @db.Date
+  type        DayOffType
+  note        String?
+  createdById String?
+  createdBy   User?      @relation("DayOffCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime   @default(now())
+
+  @@unique([userId, offDate])
+  @@index([offDate])
+}
+
+// Quy định giờ làm và ngày nghỉ chung cả chuỗi: chỉ một dòng id = 1, chưa có thì dùng mặc định
+model WorkRule {
+  id              Int      @id @default(1)
+  workStart       String   @default("08:10") // "HH:mm"
+  workEnd         String   @default("20:00")
+  monthlyOffDays  Int      @default(4)
+  annualLeaveDays Int      @default(12)
+  maxOffInRow     Int      @default(2) // nghỉ liền nhiều hơn thì nhắc
+  noticeDays      Int      @default(3) // báo trước ít hơn thì nhắc
+  maxOffPerBranch Int      @default(2) // số người nghỉ cùng ngày ở một chi nhánh, nhiều hơn thì nhắc
+  avoidWeekend    Boolean  @default(true) // nhắc khi nghỉ thứ 7, chủ nhật
+  updatedAt       DateTime @updatedAt
 }
 
 // ───────────────────────── Dịch vụ ─────────────────────────

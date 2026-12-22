@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, Loader2, type LucideIcon } from "lucide-react";
+import { AlertCircle, AlertTriangle, Loader2, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
@@ -9,6 +9,8 @@ type Props = {
   title: string;
   subtitle: string;
   error: string | null;
+  /** Điều cần cân nhắc, vẫn cho lưu */
+  warnings?: string[];
   pending: boolean;
   submitLabel: string;
   onCancel: () => void;
@@ -17,7 +19,7 @@ type Props = {
 };
 
 // Khung form trong ngăn kéo bên phải: đầu, thân cuộn, lỗi server, nút lưu
-export function SheetForm({ icon: Icon, title, subtitle, error, pending, submitLabel, onCancel, onSubmit, children }: Props) {
+export function SheetForm({ icon: Icon, title, subtitle, error, warnings = [], pending, submitLabel, onCancel, onSubmit, children }: Props) {
   return (
     <form
       onSubmit={(e) => {
@@ -42,6 +44,16 @@ export function SheetForm({ icon: Icon, title, subtitle, error, pending, submitL
       {error && (
         <div role="alert" className="mx-5 mb-3 flex gap-2 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">
           <AlertCircle className="mt-0.5 size-4 shrink-0" /> {error}
+        </div>
+      )}
+      {warnings.length > 0 && (
+        <div role="alert" className="mx-5 mb-3 flex gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <ul className="space-y-1">
+            {warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
         </div>
       )}
       <SheetFooter className="flex-row justify-end gap-2 border-t bg-muted/30 p-4">

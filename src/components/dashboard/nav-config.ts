@@ -41,7 +41,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Nhân sự",
     items: [
       { title: "Nhân viên", href: "/staff", icon: Users, roles: ["ADMIN", "MANAGER"] },
-      { title: "Ca làm & điều động", href: "/shifts", icon: CalendarRange, soon: true },
+      { title: "Ca làm & điều động", href: "/shifts", icon: CalendarRange, roles: ["ADMIN", "MANAGER"] },
     ],
   },
   {
