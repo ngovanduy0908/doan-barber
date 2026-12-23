@@ -192,10 +192,10 @@ export async function createBill(input: BillInput): Promise<BillResult> {
       });
       if (d.ticketId) {
         const { count } = await tx.queueTicket.updateMany({
-          where: { id: d.ticketId, branchId: d.branchId, businessDate: toDb(today), status: "SERVING" },
+          where: { id: d.ticketId, branchId: d.branchId, businessDate: toDb(today), status: "SERVING", ...(user.role === "STAFF" && { staffId: user.id }) },
           data: { status: "DONE", billId: created.id },
         });
-        if (!count) throw new UserError("Số thứ tự này vừa được thanh toán hoặc trả về hàng chờ. Mở lại từ trang Hàng chờ.");
+        if (!count) throw new UserError("Số thứ tự này vừa được thanh toán, trả về hàng chờ, hoặc là khách của thợ khác. Mở lại từ trang Hàng chờ.");
       }
       await moveStock(tx, d.branchId, drafts, -1, `Phiếu ${billCode(today, number)}`, user.id);
       return created;

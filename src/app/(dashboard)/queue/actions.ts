@@ -8,7 +8,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { toDb, vnDate } from "@/lib/dates";
 import { normalizePhone } from "@/lib/phone";
 import { getQueueAccess, getRoster } from "@/lib/pos-access";
-import { canServe, canTakeNumber } from "@/lib/queue";
+import { canServe, canTakeNumber, runsQueue } from "@/lib/queue";
 import { fieldErrorsOf, FORM_ERROR, type ActionResult } from "@/lib/validation";
 
 const takeSchema = z.object({
@@ -30,7 +30,7 @@ export async function takeNumber(input: TakeInput): Promise<TakeResult> {
   const branch = access.branches.find((b) => b.id === d.branchId);
   if (!branch) return { ok: false, error: access.reason ?? "Bạn không lấy số được ở chi nhánh này." };
   const roster = await getRoster(d.branchId);
-  if (!canTakeNumber(user, roster)) return { ok: false, error: `Hôm nay ${branch.name} có quản lý, thu ngân hoặc lễ tân lấy số cho khách.` };
+  if (!canTakeNumber(user, roster, branch)) return { ok: false, error: `Hôm nay ${branch.name} có quản lý, thu ngân hoặc lễ tân lấy số cho khách.` };
   const phone = d.phone ? normalizePhone(d.phone) : null;
   if (d.phone && !phone) return { ok: false, error: FORM_ERROR, fieldErrors: { phone: "Số điện thoại chưa đúng" } };
   if (d.wantedStaffId && !roster.some((p) => p.id === d.wantedStaffId && canServe(p.position))) {
@@ -69,17 +69,21 @@ async function findTicket(id: string) {
     getQueueAccess(user),
     prisma.queueTicket.findFirst({ where: { id, businessDate: toDb(vnDate()) }, select: { id: true, number: true, branchId: true } }),
   ]);
-  return ticket && access.branches.some((b) => b.id === ticket.branchId) ? ticket : null;
+  if (!ticket || !access.branches.some((b) => b.id === ticket.branchId)) return null;
+  return { ...ticket, onlyFor: runsQueue(user) ? null : user.id };
 }
+/** Khách đang chờ mà thợ này nhận được: khách chọn mình hoặc ai cũng được */
+const waitingFor = (staffId: string | null) => (staffId ? { OR: [{ wantedStaffId: null }, { wantedStaffId: staffId }] } : {});
 const NOT_FOUND = { ok: false, error: "Không tìm thấy số này trong hàng chờ hôm nay." } as const;
-const CHANGED = { ok: false, error: "Người khác vừa đổi số này. Danh sách đã được tải lại." } as const;
+const CHANGED = { ok: false, error: "Số này là khách của thợ khác hoặc vừa có người đổi. Danh sách đã được tải lại." } as const;
 
 export async function startTicket(id: string, staffId: string): Promise<ActionResult> {
   const ticket = await findTicket(id);
   if (!ticket) return NOT_FOUND;
+  if (ticket.onlyFor && staffId !== ticket.onlyFor) return { ok: false, error: "Bạn chỉ bắt đầu làm được cho chính mình. Muốn chuyển thợ thì nhờ thu ngân hoặc quản lý." };
   const person = (await getRoster(ticket.branchId)).find((p) => p.id === staffId && canServe(p.position));
   if (!person) return { ok: false, error: "Thợ này hôm nay không có ca ở đây." };
-  const { count } = await prisma.queueTicket.updateMany({ where: { id, status: "WAITING" }, data: { status: "SERVING", staffId, startedAt: new Date() } });
+  const { count } = await prisma.queueTicket.updateMany({ where: { id, status: "WAITING", ...waitingFor(ticket.onlyFor) }, data: { status: "SERVING", staffId, startedAt: new Date() } });
   revalidatePath("/queue");
   return count ? { ok: true, message: `Số ${ticket.number}: ${person.name} bắt đầu làm.` } : CHANGED;
 }
@@ -96,7 +100,8 @@ export async function moveTicket(id: string, move: Move): Promise<ActionResult> 
   const step = Object.hasOwn(MOVES, move) ? MOVES[move] : null;
   const ticket = step && (await findTicket(id));
   if (!ticket) return NOT_FOUND;
-  const { count } = await prisma.queueTicket.updateMany({ where: { id, status: step.from }, data: step.data });
+  const own = move === "back" ? (ticket.onlyFor ? { staffId: ticket.onlyFor } : {}) : waitingFor(ticket.onlyFor);
+  const { count } = await prisma.queueTicket.updateMany({ where: { id, status: step.from, ...own }, data: step.data });
   revalidatePath("/queue");
   return count ? { ok: true, message: `Số ${ticket.number} ${step.text}.` } : CHANGED;
 }

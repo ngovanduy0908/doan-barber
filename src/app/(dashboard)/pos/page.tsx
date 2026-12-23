@@ -69,7 +69,7 @@ async function PosData({ searchParams }: { searchParams: Search }) {
     }),
     getShopSetting(),
     prisma.queueTicket.findMany({
-      where: { branchId: branch.id, businessDate: toDb(vnDate()), status: "SERVING" },
+      where: { branchId: branch.id, businessDate: toDb(vnDate()), status: "SERVING", ...(user.role === "STAFF" && { staffId: user.id }) },
       orderBy: { startedAt: "asc" },
       select: { id: true, number: true, customerName: true, phone: true, wantedStaffId: true, staffId: true, startedAt: true, staff: { select: { fullName: true } } },
     }),

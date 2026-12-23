@@ -23,6 +23,8 @@ type Props = {
   branches: { id: string; name: string }[];
   branchId: string;
   selfId: string;
+  /** Điều phối được cho mọi thợ; thợ thì chỉ khách của mình */
+  desk: boolean;
   canTake: boolean;
   canBill: boolean;
   waiting: QueueRow[];
@@ -35,7 +37,7 @@ type Props = {
 
 const REFRESH_MS = 15_000;
 
-export function QueueView({ branches, branchId, selfId, canTake, canBill, waiting, serving, left, doneCount, averageWait, workers }: Props) {
+export function QueueView({ branches, branchId, selfId, desk, canTake, canBill, waiting, serving, left, doneCount, averageWait, workers }: Props) {
   const router = useRouter();
   const [taking, setTaking] = useState(false);
   const [starting, setStarting] = useState<QueueRow | null>(null);
@@ -63,6 +65,17 @@ export function QueueView({ branches, branchId, selfId, canTake, canBill, waitin
       setConfirm(null);
       setNotice(r.ok ? { tone: "success", text: r.message } : { tone: "error", text: r.error });
     });
+
+  const self = workers.find((w) => w.id === selfId);
+  function start(t: QueueRow) {
+    if (desk) return setStarting(t);
+    const action = () => startTicket(t.id, selfId);
+    if (!self?.serving.length) return run(action);
+    setConfirm({
+      copy: { title: `Bạn đang làm số ${self.serving.join(", ")} chưa xong`, desc: `Vẫn bắt đầu số ${t.number}? Chỉ nên làm khi khách trước đang chờ thuốc uốn, nhuộm.`, cta: `Bắt đầu số ${t.number}` },
+      run: action,
+    });
+  }
 
   const branchQuery = branches.length > 1 ? `branch=${branchId}&` : "";
 
@@ -101,22 +114,26 @@ export function QueueView({ branches, branchId, selfId, canTake, canBill, waitin
               time={t.minutes < 1 ? "vừa tới" : `chờ ${t.minutes} phút`}
               late={t.minutes >= 30}
             >
-              <Button className="h-10 flex-1 sm:flex-none" disabled={pending} onClick={() => setStarting(t)}>
-                <Play className="size-4" /> Bắt đầu làm
-              </Button>
-              <Button
-                variant="outline"
-                className="h-10"
-                disabled={pending}
-                onClick={() =>
-                  setConfirm({
-                    copy: { title: `Bỏ số ${t.number} khỏi hàng chờ?`, desc: "Dùng khi khách về hoặc gọi mãi không thấy. Khách quay lại thì vẫn đưa vào hàng chờ được.", cta: "Khách đã về", destructive: true },
-                    run: () => moveTicket(t.id, "leave"),
-                  })
-                }
-              >
-                <UserX className="size-4" /> Khách về
-              </Button>
+              {t.mine && (desk || self) && (
+                <Button className="h-10 flex-1 sm:flex-none" disabled={pending} onClick={() => start(t)}>
+                  <Play className="size-4" /> Bắt đầu làm
+                </Button>
+              )}
+              {t.mine && (
+                <Button
+                  variant="outline"
+                  className="h-10"
+                  disabled={pending}
+                  onClick={() =>
+                    setConfirm({
+                      copy: { title: `Bỏ số ${t.number} khỏi hàng chờ?`, desc: "Dùng khi khách về hoặc gọi mãi không thấy. Khách quay lại thì vẫn đưa vào hàng chờ được.", cta: "Khách đã về", destructive: true },
+                      run: () => moveTicket(t.id, "leave"),
+                    })
+                  }
+                >
+                  <UserX className="size-4" /> Khách về
+                </Button>
+              )}
               {canTake && (
                 <Button variant="outline" size="icon" className="size-10" aria-label={`In số ${t.number}`} title="In số" onClick={() => printTicket(t.id)}>
                   <Printer className="size-4" />
@@ -129,24 +146,26 @@ export function QueueView({ branches, branchId, selfId, canTake, canBill, waitin
         <Column title="Đang làm" className="order-first lg:order-none" count={serving.length} empty="Chưa có khách đang làm.">
           {serving.map((t) => (
             <Row key={t.id} ticket={t} detail={`${t.staff?.name} làm từ ${t.startTime}`} time={t.minutes < 1 ? "vừa bắt đầu" : `${t.minutes} phút`}>
-              {canBill && (
+              {canBill && t.mine && (
                 <Button className="h-10 flex-1 sm:flex-none" nativeButton={false} render={<Link href={`/pos?${branchQuery}ticket=${t.id}`} />}>
                   <Receipt className="size-4" /> Thanh toán
                 </Button>
               )}
-              <Button
-                variant="outline"
-                className="h-10"
-                disabled={pending}
-                onClick={() =>
-                  setConfirm({
-                    copy: { title: `Trả số ${t.number} về hàng chờ?`, desc: "Dùng khi bấm nhầm hoặc muốn đổi thợ. Giờ bắt đầu sẽ được tính lại từ lần bấm sau.", cta: "Trả về hàng chờ" },
-                    run: () => moveTicket(t.id, "back"),
-                  })
-                }
-              >
-                <Undo2 className="size-4" /> Trả lại
-              </Button>
+              {t.mine && (
+                <Button
+                  variant="outline"
+                  className="h-10"
+                  disabled={pending}
+                  onClick={() =>
+                    setConfirm({
+                      copy: { title: `Trả số ${t.number} về hàng chờ?`, desc: "Dùng khi bấm nhầm hoặc muốn đổi thợ. Giờ bắt đầu sẽ được tính lại từ lần bấm sau.", cta: "Trả về hàng chờ" },
+                      run: () => moveTicket(t.id, "back"),
+                    })
+                  }
+                >
+                  <Undo2 className="size-4" /> Trả lại
+                </Button>
+              )}
             </Row>
           ))}
         </Column>
@@ -176,14 +195,16 @@ export function QueueView({ branches, branchId, selfId, canTake, canBill, waitin
           <h2 className="font-semibold">Khách đã về, chưa làm</h2>
           <ul className="flex flex-wrap gap-2">
             {left.map((t) => (
-              <li key={t.id} className="flex items-center gap-2 rounded-lg border bg-card py-1.5 pr-1.5 pl-3 text-sm">
+              <li key={t.id} className="flex items-center gap-2 rounded-lg border bg-card px-3 py-1.5 text-sm">
                 <span>
                   <b className="tabular-nums">Số {t.number}</b>
                   {t.name && ` · ${t.name}`}
                 </span>
-                <Button variant="ghost" size="sm" disabled={pending} onClick={() => run(() => moveTicket(t.id, "restore"))}>
-                  Khách quay lại
-                </Button>
+                {t.mine && (
+                  <Button variant="ghost" size="sm" disabled={pending} onClick={() => run(() => moveTicket(t.id, "restore"))}>
+                    Khách quay lại
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -284,7 +305,7 @@ function Row({ ticket: t, detail, time, late, children }: { ticket: QueueRow; de
           </div>
           <span className={cn("shrink-0 text-sm tabular-nums", late ? "font-medium text-red-700" : "text-muted-foreground")}>{time}</span>
         </div>
-        <div className="flex flex-wrap gap-2">{children}</div>
+        <div className="flex flex-wrap gap-2 empty:hidden">{children}</div>
       </Card>
     </li>
   );

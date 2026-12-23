@@ -4,8 +4,15 @@ import type { Position, Role } from "@/generated/prisma/enums";
 export const canServe = (position: Position | null) => !!position && position !== "RECEPTIONIST";
 
 type Person = { role: Role; position: Position | null };
-/** Người lo việc phát số: quản lý, thu ngân, lễ tân */
-const handsOutNumbers = (p: Person) => p.role !== "STAFF" || p.position === "RECEPTIONIST";
+/** Người điều phối hàng chờ (quản lý, thu ngân, lễ tân, Admin): bấm được cho mọi khách, mọi thợ. Thợ chỉ bấm được khách của mình */
+export const runsQueue = (p: Person) => p.role !== "STAFF" || p.position === "RECEPTIONIST";
 
-/** Thợ chỉ lấy số được khi hôm nay ở chi nhánh không có ai lo việc phát số (chưa có người hoặc đang nghỉ) */
-export const canTakeNumber = (user: Person, roster: Person[]) => handsOutNumbers(user) || !roster.some(handsOutNumbers);
+/**
+ * Thợ có được lấy số không, theo người đi làm hôm nay:
+ * có thu ngân, lễ tân thì không; chỉ có quản lý thì tùy công tắc "Thợ tự lên phiếu" (tắt = quản lý kiêm thu ngân); không có ai thì được.
+ */
+export const canTakeNumber = (user: Person, roster: Person[], branch: { staffCanBill: boolean }) => {
+  if (runsQueue(user)) return true;
+  const desk = roster.filter(runsQueue);
+  return desk.length === 0 || (branch.staffCanBill && desk.every((p) => p.role === "MANAGER"));
+};

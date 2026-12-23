@@ -11,6 +11,8 @@ export type QueueRow = {
   /** Số phút đã chờ (chưa làm) hoặc đã làm (đang làm) */
   minutes: number;
   startTime: string | null;
+  /** Người đang xem được bấm nút của khách này */
+  mine: boolean;
 };
 /** Thợ có ca hôm nay và các số đang làm */
 export type QueueWorker = QueueStaff & { level: number | null; positionLabel: string; serving: number[] };

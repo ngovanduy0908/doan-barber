@@ -8,7 +8,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { toDb, vnDate, vnTime } from "@/lib/dates";
 import { POSITION_LABEL } from "@/lib/labels";
 import { getQueueAccess, getRoster } from "@/lib/pos-access";
-import { canServe, canTakeNumber } from "@/lib/queue";
+import { canServe, canTakeNumber, runsQueue } from "@/lib/queue";
 import { QueueView } from "./queue-view";
 import type { QueueRow } from "./types";
 
@@ -49,6 +49,7 @@ async function QueueData({ searchParams }: { searchParams: Search }) {
     prisma.queueTicket.findMany({ where: { branchId: branch.id, businessDate: toDb(vnDate()) }, orderBy: { number: "asc" }, include: { wantedStaff: person, staff: person } }),
   ]);
 
+  const desk = runsQueue(user);
   const now = new Date();
   const rowsOf = (status: (typeof tickets)[number]["status"]) =>
     tickets
@@ -63,6 +64,7 @@ async function QueueData({ searchParams }: { searchParams: Search }) {
         staff: t.staff && { id: t.staff.id, name: t.staff.fullName },
         minutes: minutesBetween(t.startedAt ?? t.createdAt, now),
         startTime: t.startedAt && vnTime(t.startedAt),
+        mine: desk || (t.staffId ?? t.wantedStaffId ?? user.id) === user.id,
       }));
   const serving = rowsOf("SERVING");
   const waits = tickets.flatMap((t) => (t.startedAt ? [minutesBetween(t.createdAt, t.startedAt)] : []));
@@ -73,8 +75,9 @@ async function QueueData({ searchParams }: { searchParams: Search }) {
       branches={branches.map(({ id, name }) => ({ id, name }))}
       branchId={branch.id}
       selfId={user.id}
-      canTake={canTakeNumber(user, roster)}
-      canBill={user.role !== "STAFF" || branch.staffCanBill}
+      desk={desk}
+      canTake={canTakeNumber(user, roster, branch)}
+      canBill={user.role !== "STAFF" || (branch.staffCanBill && !desk)}
       waiting={rowsOf("WAITING")}
       serving={serving}
       left={rowsOf("LEFT")}

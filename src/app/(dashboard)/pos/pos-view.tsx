@@ -98,7 +98,7 @@ export function PosView({ header, wantedTicket, ...props }: Props) {
       ) : (
         <>
           {wantedTicket && !ticket && round === 0 && (
-            <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Số thứ tự này đã thanh toán hoặc đã trả về hàng chờ. Phiếu dưới đây là phiếu mới, không gắn với số nào.</p>
+            <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Số thứ tự này đã thanh toán, đã trả về hàng chờ, hoặc là khách của thợ khác. Phiếu dưới đây là phiếu mới, không gắn với số nào.</p>
           )}
           <Ticket key={`${round}-${ticket?.id}`} {...props} ticket={ticket} onDone={setDone} />
         </>
