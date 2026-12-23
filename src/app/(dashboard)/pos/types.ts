@@ -13,6 +13,9 @@ export type PosService = {
 };
 export type PosProduct = { id: string; name: string; price: number; stock: number };
 
+/** Khách đang làm, chờ thanh toán */
+export type ServingTicket = { id: string; number: number; name: string | null; phone: string | null; staffId: string | null; staffName: string; asked: boolean; startTime: string };
+
 export type CustomerHint = { name: string; note: string | null; visits: number; lastVisit: string | null; lastWork: string | null };
 
 export type BillRow = {

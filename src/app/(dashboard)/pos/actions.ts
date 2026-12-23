@@ -24,6 +24,8 @@ const text = (max: number) => z.string().trim().max(max, "Quá dài").transform(
 const billSchema = z.object({
   clientKey: z.uuid(),
   branchId: z.string(),
+  /** Số thứ tự đang làm mà phiếu này thanh toán */
+  ticketId: z.string().nullable(),
   startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Nhập giờ bắt đầu"),
   phone: z.string().trim(),
   customerName: z.string().trim().max(80, "Tên quá dài"),
@@ -188,6 +190,13 @@ export async function createBill(input: BillInput): Promise<BillResult> {
         },
         select: { id: true, number: true, total: true, businessDate: true },
       });
+      if (d.ticketId) {
+        const { count } = await tx.queueTicket.updateMany({
+          where: { id: d.ticketId, branchId: d.branchId, businessDate: toDb(today), status: "SERVING" },
+          data: { status: "DONE", billId: created.id },
+        });
+        if (!count) throw new UserError("Số thứ tự này vừa được thanh toán hoặc trả về hàng chờ. Mở lại từ trang Hàng chờ.");
+      }
       await moveStock(tx, d.branchId, drafts, -1, `Phiếu ${billCode(today, number)}`, user.id);
       return created;
     });
@@ -223,7 +232,7 @@ export async function cancelBill(id: string, reason: string): Promise<ActionResu
   if (!canAdjustBills(user) || !canUseBranch(user, found.branchId)) return { ok: false, error: "Chỉ Quản lý chi nhánh hoặc Admin được hủy phiếu." };
 
   try {
-    const code = await prisma.$transaction(async (tx) => {
+    const { code, ticket } = await prisma.$transaction(async (tx) => {
       await lockBranch(tx, found.branchId);
       const bill = await tx.bill.findUniqueOrThrow({ where: { id }, include: { lines: true } });
       const name = billCode(fromDb(bill.businessDate), bill.number);
@@ -235,10 +244,14 @@ export async function cancelBill(id: string, reason: string): Promise<ActionResu
         const last = await tx.bill.findFirst({ where: { customerId: bill.customerId, status: "PAID" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
         await tx.customer.update({ where: { id: bill.customerId }, data: { lastVisitAt: last?.createdAt ?? null } });
       }
-      return name;
+      // Phiếu hủy trong ngày: khách quay lại mục Đang làm để lên phiếu lại, vẫn giữ giờ bắt đầu thật
+      const ticket = await tx.queueTicket.findUnique({ where: { billId: id }, select: { id: true, number: true, businessDate: true } });
+      const reopen = ticket && fromDb(ticket.businessDate) === vnDate();
+      if (reopen) await tx.queueTicket.update({ where: { id: ticket.id }, data: { status: "SERVING", billId: null } });
+      return { code: name, ticket: reopen ? ticket.number : null };
     });
     revalidatePath("/", "layout");
-    return { ok: true, message: `Đã hủy phiếu ${code}. Nhớ trả lại tiền cho khách nếu đã thu.` };
+    return { ok: true, message: `Đã hủy phiếu ${code}. Nhớ trả lại tiền cho khách nếu đã thu.${ticket ? ` Số ${ticket} quay lại mục Đang làm ở trang Hàng chờ.` : ""}` };
   } catch (e) {
     if (e instanceof UserError) return { ok: false, error: e.message };
     throw e;

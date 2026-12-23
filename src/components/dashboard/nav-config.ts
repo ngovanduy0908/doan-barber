@@ -10,6 +10,7 @@ import {
   Store,
   UserRound,
   Users,
+  UsersRound,
   type LucideIcon,
 } from "lucide-react";
 import type { Role } from "@/generated/prisma/enums";
@@ -33,6 +34,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { title: "Tổng quan", href: "/", icon: LayoutDashboard },
       { title: "Lịch hẹn", href: "/appointments", icon: CalendarClock, soon: true },
+      { title: "Hàng chờ", href: "/queue", icon: UsersRound },
       { title: "Thu ngân", href: "/pos", icon: Receipt },
       { title: "Khách hàng", href: "/customers", icon: UserRound, roles: ["ADMIN", "MANAGER", "CASHIER"] },
     ],

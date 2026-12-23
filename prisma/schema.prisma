@@ -91,6 +91,7 @@ model Branch {
   customers      Customer[]
   bills          Bill[]
   cashCloses     CashClose[]
+  queueTickets   QueueTicket[]
 }
 
 // ───────────────────────── Nhân sự ─────────────────────────
@@ -127,6 +128,9 @@ model User {
   tips           Bill[]          @relation("BillTipStaff")
   billWork       BillStaff[]
   cashCloses     CashClose[]
+  createdTickets QueueTicket[]   @relation("TicketCreatedBy")
+  wantedTickets  QueueTicket[]   @relation("TicketWantedStaff")
+  servedTickets  QueueTicket[]   @relation("TicketStaff")
 
   lastLoginAt      DateTime?
   // Chống dò mật khẩu: sai 5 lần liên tiếp thì khóa đăng nhập 15 phút
@@ -397,7 +401,8 @@ model Bill {
   tipCloseId  String? // lần chốt ca đã trả tip; trống = còn nợ tip
   tipClose    CashClose? @relation("CloseTips", fields: [tipCloseId], references: [id])
 
-  lines BillLine[]
+  lines  BillLine[]
+  ticket QueueTicket?
 
   @@unique([branchId, businessDate, number])
   @@index([customerId])
@@ -473,4 +478,41 @@ model ShopSetting {
   receiptWidth    Int      @default(80) // khổ giấy in: 58 hoặc 80 (mm)
   receiptNote     String   @default("Cảm ơn quý khách, hẹn gặp lại!")
   updatedAt       DateTime @updatedAt
+}
+
+// ───────────────────────── Hàng chờ ─────────────────────────
+
+enum TicketStatus {
+  WAITING // Đang chờ
+  SERVING // Đang làm
+  DONE // Đã thanh toán
+  LEFT // Khách về, không làm
+}
+
+// Số thứ tự: mỗi chi nhánh một dãy số, sang ngày mới đếm lại từ 1
+model QueueTicket {
+  id            String       @id @default(cuid())
+  branchId      String
+  branch        Branch       @relation(fields: [branchId], references: [id])
+  businessDate  DateTime     @db.Date
+  number        Int
+  status        TicketStatus @default(WAITING)
+  customerName  String?
+  phone         String?
+  note          String?
+  // Khách chọn đích danh thợ; trống = ai cũng được
+  wantedStaffId String?
+  wantedStaff   User?        @relation("TicketWantedStaff", fields: [wantedStaffId], references: [id])
+  // Thợ thực sự làm và giờ bấm "Bắt đầu làm"
+  staffId       String?
+  staff         User?        @relation("TicketStaff", fields: [staffId], references: [id])
+  startedAt     DateTime?
+  billId        String?      @unique
+  bill          Bill?        @relation(fields: [billId], references: [id])
+  createdAt     DateTime     @default(now())
+  createdById   String
+  createdBy     User         @relation("TicketCreatedBy", fields: [createdById], references: [id])
+  updatedAt     DateTime     @updatedAt
+
+  @@unique([branchId, businessDate, number])
 }

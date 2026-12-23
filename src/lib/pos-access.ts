@@ -43,8 +43,8 @@ export async function getRoster(branchId: string): Promise<RosterPerson[]> {
 
 type Access = { branches: { id: string; name: string }[]; reason: string | null };
 
-/** Các chi nhánh người này được lên phiếu hôm nay; rỗng thì reason nói vì sao */
-export async function getBillingAccess(user: CurrentUser): Promise<Access> {
+/** Các chi nhánh người này làm việc hôm nay (dùng hàng chờ); rỗng thì reason nói vì sao */
+export async function getQueueAccess(user: CurrentUser): Promise<{ branches: { id: string; name: string; staffCanBill: boolean }[]; reason: string | null }> {
   const select = { id: true, name: true, staffCanBill: true } as const;
   if (user.role === "ADMIN") {
     return { branches: await prisma.branch.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" }, select }), reason: "Chưa có chi nhánh nào đang hoạt động." };
@@ -57,13 +57,19 @@ export async function getBillingAccess(user: CurrentUser): Promise<Access> {
       prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { homeBranchId: true, ...planSelect(vnDate()) } }),
     ]);
     const plan = planOf(row, rules);
-    if (plan?.kind !== "WORK") return { branches: [], reason: "Hôm nay bạn nghỉ theo lịch nên không lên phiếu được. Nếu bạn vẫn đi làm, nhờ quản lý sửa lịch." };
+    if (plan?.kind !== "WORK") return { branches: [], reason: "Hôm nay bạn nghỉ theo lịch nên không dùng được trang này. Nếu bạn vẫn đi làm, nhờ quản lý sửa lịch." };
     branchId = plan.branchId;
   }
   const branch = branchId ? await prisma.branch.findFirst({ where: { id: branchId, isActive: true }, select }) : null;
   if (!branch) return { branches: [], reason: "Chi nhánh của bạn đang tạm đóng." };
-  if (user.role === "STAFF" && !branch.staffCanBill) return { branches: [], reason: `${branch.name} đang để thu ngân hoặc quản lý lên phiếu.` };
   return { branches: [branch], reason: null };
+}
+
+/** Các chi nhánh người này được lên phiếu hôm nay. Thợ thì chi nhánh phải bật "Thợ tự lên phiếu" */
+export async function getBillingAccess(user: CurrentUser): Promise<Access> {
+  const access = await getQueueAccess(user);
+  const blocked = user.role === "STAFF" && access.branches.find((b) => !b.staffCanBill);
+  return blocked ? { branches: [], reason: `${blocked.name} đang để thu ngân hoặc quản lý lên phiếu.` } : access;
 }
 
 /** Lọc phiếu người này được xem. Thợ chỉ thấy phiếu mình lên hoặc mình có làm */

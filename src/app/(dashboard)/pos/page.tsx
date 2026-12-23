@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { priceAt } from "@/lib/catalog";
 import { canAdjustBills, CLOSE_ROLES } from "@/lib/permissions";
+import { toDb, vnDate, vnTime } from "@/lib/dates";
 import { getBillingAccess, getRoster } from "@/lib/pos-access";
 import { getShopSetting } from "@/lib/shop-setting";
 import { PosHeader } from "./pos-header";
@@ -27,7 +28,7 @@ export default function PosPage({ searchParams }: { searchParams: Search }) {
 async function PosData({ searchParams }: { searchParams: Search }) {
   await connection();
   const user = await getCurrentUser();
-  const [{ branches, reason }, { branch: wanted }] = await Promise.all([getBillingAccess(user), searchParams]);
+  const [{ branches, reason }, { branch: wanted, ticket: ticketId }] = await Promise.all([getBillingAccess(user), searchParams]);
   const branch = branches.find((b) => b.id === wanted) ?? branches[0];
   const header = <PosHeader canClose={CLOSE_ROLES.includes(user.role)} branches={branches} branchId={branch?.id ?? null} />;
 
@@ -44,7 +45,7 @@ async function PosData({ searchParams }: { searchParams: Search }) {
   }
 
   const branchPrices = { where: { branchId: branch.id }, select: { branchId: true, price: true } };
-  const [roster, services, products, { bank }] = await Promise.all([
+  const [roster, services, products, { bank }, tickets] = await Promise.all([
     getRoster(branch.id),
     prisma.service.findMany({
       where: { isActive: true },
@@ -67,6 +68,11 @@ async function PosData({ searchParams }: { searchParams: Search }) {
       select: { id: true, name: true, price: true, branchPrices, stocks: { where: { branchId: branch.id }, select: { quantity: true } } },
     }),
     getShopSetting(),
+    prisma.queueTicket.findMany({
+      where: { branchId: branch.id, businessDate: toDb(vnDate()), status: "SERVING" },
+      orderBy: { startedAt: "asc" },
+      select: { id: true, number: true, customerName: true, phone: true, wantedStaffId: true, staffId: true, startedAt: true, staff: { select: { fullName: true } } },
+    }),
   ]);
 
   return (
@@ -80,6 +86,18 @@ async function PosData({ searchParams }: { searchParams: Search }) {
       services={services.map(({ branchPrices, ...s }) => ({ ...s, price: priceAt({ price: s.price, branchPrices }, branch.id) }))}
       products={products.map((p) => ({ id: p.id, name: p.name, price: priceAt(p, branch.id), stock: p.stocks[0]?.quantity ?? 0 }))}
       bank={bank}
+      multiBranch={branches.length > 1}
+      wantedTicket={typeof ticketId === "string" ? ticketId : null}
+      serving={tickets.map((t) => ({
+        id: t.id,
+        number: t.number,
+        name: t.customerName,
+        phone: t.phone,
+        staffId: t.staffId,
+        staffName: t.staff?.fullName ?? "",
+        asked: !!t.staffId && t.wantedStaffId === t.staffId,
+        startTime: vnTime(t.startedAt!),
+      }))}
     />
   );
 }

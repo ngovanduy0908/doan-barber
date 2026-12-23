@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2, Minus, Plus, Printer, Search, Trash2, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -22,7 +23,7 @@ import { cn } from "@/lib/utils";
 import type { BankAccount } from "@/lib/vietqr";
 import { createBill, lookupCustomer } from "./actions";
 import { TransferQr } from "./qr-code";
-import type { CustomerHint, PosProduct, PosService } from "./types";
+import type { CustomerHint, PosProduct, PosService, ServingTicket } from "./types";
 
 const NONE = "none";
 // crypto.randomUUID chỉ có trên https, còn mở web qua mạng nội bộ (http) thì không
@@ -46,12 +47,21 @@ type Props = {
   services: PosService[];
   products: PosProduct[];
   bank: BankAccount | null;
+  multiBranch: boolean;
+  serving: ServingTicket[];
+  /** Số thứ tự được mở từ trang Hàng chờ */
+  wantedTicket: string | null;
 };
-type Done = { id: string; code: string; total: number };
+type Done = { id: string; code: string; total: number; ticket: number | null };
 
-export function PosView({ header, ...props }: Props) {
+export function PosView({ header, wantedTicket, ...props }: Props) {
+  const router = useRouter();
+  const ticket = props.serving.find((t) => t.id === wantedTicket) ?? null;
+  const branchQuery = props.multiBranch ? `?branch=${props.branchId}` : "";
   const [done, setDone] = useState<Done | null>(null);
   const [round, setRound] = useState(0); // đổi số là làm trống phiếu
+  // Next giữ lại trang vừa rời đi: bỏ màn hình "Đã lưu" để lần sau mở số khác không thấy phiếu cũ
+  useEffect(() => () => setDone(null), []);
   return (
     <div className="flex flex-col gap-4 p-4 sm:p-6 fit:h-[calc(100svh-3.5rem)]">
       {header}
@@ -61,14 +71,22 @@ export function PosView({ header, ...props }: Props) {
           <div role="status">
             <p className="text-lg font-semibold">Đã lưu phiếu {done.code}</p>
             <p className="text-3xl font-semibold tabular-nums">{vnd.format(done.total)}</p>
+            {done.ticket && <p className="text-muted-foreground">Số {done.ticket} đã xong</p>}
           </div>
           <div className="flex flex-wrap justify-center gap-2">
             <Button variant="outline" className="h-11 px-5" nativeButton={false} render={<Link href={`/receipt/${done.id}?print=1`} target="_blank" prefetch={false} />}>
               <Printer className="size-4" /> In phiếu
             </Button>
+            {done.ticket && (
+              <Button className="h-11 px-5" nativeButton={false} render={<Link href={`/queue${branchQuery}`} />}>
+                Về hàng chờ
+              </Button>
+            )}
             <Button
+              variant={done.ticket ? "outline" : "default"}
               className="h-11 px-5"
               onClick={() => {
+                if (wantedTicket) router.replace(`/pos${branchQuery}`);
                 setDone(null);
                 setRound(round + 1);
               }}
@@ -78,21 +96,26 @@ export function PosView({ header, ...props }: Props) {
           </div>
         </Card>
       ) : (
-        <Ticket key={round} {...props} onDone={setDone} />
+        <>
+          {wantedTicket && !ticket && round === 0 && (
+            <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Số thứ tự này đã thanh toán hoặc đã trả về hàng chờ. Phiếu dưới đây là phiếu mới, không gắn với số nào.</p>
+          )}
+          <Ticket key={`${round}-${ticket?.id}`} {...props} ticket={ticket} onDone={setDone} />
+        </>
       )}
     </div>
   );
 }
 
-function Ticket({ branchId, selfId, canDiscount, roster, services, products, bank, onDone }: Omit<Props, "header"> & { onDone: (d: Done) => void }) {
+function Ticket({ branchId, selfId, canDiscount, roster, services, products, bank, multiBranch, serving, ticket, onDone }: Omit<Props, "header" | "wantedTicket"> & { ticket: ServingTicket | null; onDone: (d: Done) => void }) {
   const [clientKey] = useState(newKey);
   const [q, setQ] = useState("");
   const [group, setGroup] = useState<ServiceCategory | "all" | "products">("all");
-  const [worker, setWorker] = useState(selfId ?? "");
+  const [worker, setWorker] = useState(ticket ? (roster.some((p) => p.id === ticket.staffId) ? ticket.staffId! : "") : (selfId ?? ""));
   const [lines, setLines] = useState<Line[]>([]);
-  const [startTime, setStartTime] = useState<string | null>(null); // null = tự tính theo thời gian dịch vụ
-  const [phone, setPhone] = useState("");
-  const [customerName, setCustomerName] = useState("");
+  const [startTime, setStartTime] = useState<string | null>(ticket?.startTime ?? null); // null = tự tính theo thời gian dịch vụ
+  const [phone, setPhone] = useState(ticket?.phone ?? "");
+  const [customerName, setCustomerName] = useState(ticket?.name ?? "");
   const [hint, setHint] = useState<{ phone: string; customer: CustomerHint | null } | null>(null);
   const [discount, setDiscount] = useState<number | null>(null);
   const [discountReason, setDiscountReason] = useState("");
@@ -140,7 +163,7 @@ function Ticket({ branchId, selfId, canDiscount, roster, services, products, ban
   const addService = (s: PosService) => {
     const main = person(worker);
     const staffId = main && canPerform(s.commissions, main.position) ? main.id : "";
-    setLines((all) => [...all, { key: newKey(), kind: "SERVICE", item: s, staffId, helperId: null, asked: false, price: null }]);
+    setLines((all) => [...all, { key: newKey(), kind: "SERVICE", item: s, staffId, helperId: null, asked: !!ticket?.asked && staffId === ticket.staffId, price: null }]);
   };
   const addProduct = (p: PosProduct) =>
     setLines((all) => {
@@ -161,9 +184,11 @@ function Ticket({ branchId, selfId, canDiscount, roster, services, products, ban
       const r = await createBill({
         clientKey,
         branchId,
+        ticketId: ticket?.id ?? null,
         startTime: startTime ?? (today(guess) === today(now) ? vnTime(guess) : "00:00"),
         phone,
-        customerName: known?.customer ? "" : customerName,
+        // Tên lấy từ số thứ tự mà không có số điện thoại thì chỉ để gọi khách, không lưu thành khách hàng
+        customerName: known?.customer || (!phone.trim() && customerName === ticket?.name) ? "" : customerName,
         lines: lines.map((l) =>
           l.kind === "SERVICE"
             ? { kind: l.kind, id: l.item.id, staffId: l.staffId, helperId: l.helperId, asked: l.asked, price: l.item.isPriceFrom ? l.price : null }
@@ -177,7 +202,7 @@ function Ticket({ branchId, selfId, canDiscount, roster, services, products, ban
         note,
         expectedTotal: total,
       });
-      if (r.ok) return onDone(r);
+      if (r.ok) return onDone({ ...r, ticket: ticket?.number ?? null });
       setServerError(r.error);
       setErrors(r.fieldErrors ?? {});
     });
@@ -232,6 +257,35 @@ function Ticket({ branchId, selfId, canDiscount, roster, services, products, ban
       {/* Phiếu */}
       <Card ref={cart} className="min-h-0 scroll-mt-16 gap-0 overflow-hidden p-0">
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 [scrollbar-width:thin]">
+          {ticket ? (
+            <div className="flex items-center gap-3 rounded-lg bg-primary/15 p-3">
+              <span className="text-3xl font-semibold tabular-nums">{ticket.number}</span>
+              <div className="min-w-0 text-sm">
+                <p className="truncate font-medium">{ticket.name ?? "Khách"}</p>
+                <p className="truncate text-muted-foreground">
+                  {ticket.staffName} làm từ {ticket.startTime}
+                </p>
+              </div>
+            </div>
+          ) : (
+            serving.length > 0 &&
+            lines.length === 0 && (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Khách đang làm, bấm để thanh toán</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {serving.map((t) => (
+                    <Link
+                      key={t.id}
+                      href={`/pos?${multiBranch ? `branch=${branchId}&` : ""}ticket=${t.id}`}
+                      className="rounded-lg border px-3 py-2 text-sm hover:border-primary"
+                    >
+                      <b className="tabular-nums">Số {t.number}</b> · {t.name ?? t.staffName}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )
+          )}
           {lines.length === 0 ? (
             <p className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">Bấm vào dịch vụ để thêm vào phiếu</p>
           ) : (
@@ -354,7 +408,7 @@ function Ticket({ branchId, selfId, canDiscount, roster, services, products, ban
           )}
 
           <div className="grid grid-cols-2 gap-3">
-            <FormField label="Giờ bắt đầu làm" htmlFor="startTime" error={errors.startTime} hint={startTime ? undefined : "Để trống web tự tính"}>
+            <FormField label="Giờ bắt đầu làm" htmlFor="startTime" error={errors.startTime} hint={ticket && startTime === ticket.startTime ? "Lấy từ hàng chờ" : startTime ? undefined : "Để trống web tự tính"}>
               <Input id="startTime" type="time" value={startTime ?? ""} onChange={(e) => setStartTime(e.target.value || null)} className="h-9" aria-invalid={!!errors.startTime} />
             </FormField>
             <FormField label="Ghi chú" htmlFor="note" error={errors.note}>
