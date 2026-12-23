@@ -19,7 +19,7 @@ const takeSchema = z.object({
   note: z.string().trim().max(200, "Quá dài"),
 });
 export type TakeInput = z.input<typeof takeSchema>;
-export type TakeResult = { ok: true; number: number; ahead: number } | { ok: false; error: string; fieldErrors?: Record<string, string> };
+export type TakeResult = { ok: true; id: string; number: number; ahead: number } | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 export async function takeNumber(input: TakeInput): Promise<TakeResult> {
   const user = await getCurrentUser();
@@ -41,7 +41,7 @@ export async function takeNumber(input: TakeInput): Promise<TakeResult> {
     const known = phone && !d.name ? await tx.customer.findUnique({ where: { phone }, select: { fullName: true } }) : null;
     const last = await tx.queueTicket.aggregate({ where: day, _max: { number: true } });
     const ahead = await tx.queueTicket.count({ where: { ...day, status: "WAITING" } });
-    const { number } = await tx.queueTicket.create({
+    const { id, number } = await tx.queueTicket.create({
       data: {
         ...day,
         number: (last._max.number ?? 0) + 1,
@@ -51,9 +51,9 @@ export async function takeNumber(input: TakeInput): Promise<TakeResult> {
         note: d.note || null,
         createdById: user.id,
       },
-      select: { number: true },
+      select: { id: true, number: true },
     });
-    return { number, ahead };
+    return { id, number, ahead };
   });
   revalidatePath("/queue");
   return { ok: true, ...result };

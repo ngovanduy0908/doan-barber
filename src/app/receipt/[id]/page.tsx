@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import { PrintBar } from "@/components/print-bar";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { billCode, PAYMENT_LABEL } from "@/lib/billing";
@@ -11,7 +12,6 @@ import { fullAddress } from "@/lib/divisions";
 import { formatDateTime, formatPhone } from "@/lib/format";
 import { billScope, getBillingAccess } from "@/lib/pos-access";
 import { getShopSetting } from "@/lib/shop-setting";
-import { PrintBar } from "./print-bar";
 
 export const metadata: Metadata = { title: "Phiếu tính tiền – Đoàn Barber" };
 

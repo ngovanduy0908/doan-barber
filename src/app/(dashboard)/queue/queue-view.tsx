@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, Play, Receipt, Ticket, Undo2, UserX } from "lucide-react";
+import { Loader2, Play, Printer, Receipt, Ticket, Undo2, UserX } from "lucide-react";
 import { ConfirmDialog, type ConfirmCopy } from "@/components/dashboard/confirm-dialog";
 import { NoticeBanner, type Notice } from "@/components/dashboard/notice-banner";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +15,7 @@ import { SimpleSelect } from "@/components/ui/simple-select";
 import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/lib/validation";
 import { moveTicket, startTicket } from "./actions";
+import { printTicket } from "./print-ticket";
 import { TakeSheet } from "./take-sheet";
 import type { QueueRow, QueueWorker } from "./types";
 
@@ -112,6 +113,9 @@ export function QueueView({ branches, branchId, selfId, canBill, waiting, servin
                 }
               >
                 <UserX className="size-4" /> Khách về
+              </Button>
+              <Button variant="outline" size="icon" className="size-10" aria-label={`In số ${t.number}`} title="In số" onClick={() => printTicket(t.id)}>
+                <Printer className="size-4" />
               </Button>
             </Row>
           ))}

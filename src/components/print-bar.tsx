@@ -4,7 +4,7 @@ import { useCallback, useEffect } from "react";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export function PrintBar({ auto, width }: { auto: boolean; width: number }) {
+export function PrintBar({ auto, width, label = "In phiếu" }: { auto: boolean; width: number; label?: string }) {
   // Khổ trang in phải ghi rõ cả chiều cao, nên đo phiếu rồi đặt vừa khít: giấy cuộn không bị ngắt trang
   const setPaper = useCallback(() => {
     const receipt = document.querySelector("main");
@@ -41,7 +41,7 @@ export function PrintBar({ auto, width }: { auto: boolean; width: number }) {
           window.print();
         }}
       >
-        <Printer className="size-4" /> In phiếu
+        <Printer className="size-4" /> {label}
       </Button>
       <Button variant="outline" className="h-10 px-5" onClick={() => window.close()}>
         Đóng
