@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { vnd } from "@/lib/format";
+import { REPORT_VIEW_ROLES } from "@/lib/permissions";
 
 export default function OverviewPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   return (
@@ -47,7 +48,11 @@ async function Greeting() {
   return (
     <div>
       <h1 className="text-2xl font-semibold tracking-tight">Xin chào, {user.fullName} 👋</h1>
-      <p className="text-muted-foreground">Đây là trang tổng quan tạm thời. Báo cáo doanh thu sẽ có ở bước sau.</p>
+      {REPORT_VIEW_ROLES.includes(user.role) && (
+        <Link href="/reports" className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground hover:underline">
+          Xem doanh thu ở trang Báo cáo <ArrowRight className="size-4" />
+        </Link>
+      )}
     </div>
   );
 }

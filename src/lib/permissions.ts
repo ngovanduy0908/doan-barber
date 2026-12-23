@@ -63,5 +63,8 @@ export function canAdjustBills(actor: Pick<Actor, "role">): boolean {
 /** Ai được đếm tiền chốt ca. Thợ tự lên phiếu thì không tự chốt */
 export const CLOSE_ROLES: Role[] = ["ADMIN", "MANAGER", "CASHIER"];
 
+/** Ai được xem báo cáo (Quản lý chỉ xem chi nhánh mình) */
+export const REPORT_VIEW_ROLES: Role[] = ["ADMIN", "MANAGER"];
+
 /** Ai được xem danh sách khách hàng */
 export const CUSTOMER_VIEW_ROLES: Role[] = ["ADMIN", "MANAGER", "CASHIER"];
