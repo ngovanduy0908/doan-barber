@@ -73,7 +73,7 @@ async function QueueData({ searchParams }: { searchParams: Search }) {
       branches={branches.map(({ id, name }) => ({ id, name }))}
       branchId={branch.id}
       selfId={user.id}
-      canTake={canTakeNumber(user, branch)}
+      canTake={canTakeNumber(user, roster)}
       canBill={user.role !== "STAFF" || branch.staffCanBill}
       waiting={rowsOf("WAITING")}
       serving={serving}

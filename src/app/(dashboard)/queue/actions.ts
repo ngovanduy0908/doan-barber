@@ -29,10 +29,11 @@ export async function takeNumber(input: TakeInput): Promise<TakeResult> {
   const access = await getQueueAccess(user);
   const branch = access.branches.find((b) => b.id === d.branchId);
   if (!branch) return { ok: false, error: access.reason ?? "Bạn không lấy số được ở chi nhánh này." };
-  if (!canTakeNumber(user, branch)) return { ok: false, error: `${branch.name} đang để thu ngân hoặc quản lý lấy số cho khách.` };
+  const roster = await getRoster(d.branchId);
+  if (!canTakeNumber(user, roster)) return { ok: false, error: `Hôm nay ${branch.name} có quản lý, thu ngân hoặc lễ tân lấy số cho khách.` };
   const phone = d.phone ? normalizePhone(d.phone) : null;
   if (d.phone && !phone) return { ok: false, error: FORM_ERROR, fieldErrors: { phone: "Số điện thoại chưa đúng" } };
-  if (d.wantedStaffId && !(await getRoster(d.branchId)).some((p) => p.id === d.wantedStaffId && canServe(p.position))) {
+  if (d.wantedStaffId && !roster.some((p) => p.id === d.wantedStaffId && canServe(p.position))) {
     return { ok: false, error: FORM_ERROR, fieldErrors: { wantedStaffId: "Thợ này hôm nay không có ca ở đây" } };
   }
 

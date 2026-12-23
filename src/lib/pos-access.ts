@@ -7,7 +7,7 @@ import { dayPlan } from "@/lib/schedule";
 import { getWorkRules } from "@/lib/work-rules";
 import type { Position, Role } from "@/generated/prisma/enums";
 
-export type RosterPerson = { id: string; name: string; position: Position | null; level: number | null };
+export type RosterPerson = { id: string; name: string; role: Role; position: Position | null; level: number | null };
 
 const planSelect = (date: string) => ({
   shifts: { where: { workDate: toDb(date) }, select: { branchId: true, startAt: true, endAt: true, note: true } },
@@ -32,12 +32,12 @@ export async function getRoster(branchId: string): Promise<RosterPerson[]> {
     prisma.user.findMany({
       where: { isActive: true, role: { not: "ADMIN" }, OR: [{ homeBranchId: branchId }, { shifts: { some: { branchId, workDate: toDb(today) } } }] },
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-      select: { id: true, fullName: true, position: true, level: true, homeBranchId: true, ...planSelect(today) },
+      select: { id: true, fullName: true, role: true, position: true, level: true, homeBranchId: true, ...planSelect(today) },
     }),
   ]);
   return users.flatMap((u) => {
     const plan = planOf(u, rules);
-    return plan?.kind === "WORK" && plan.branchId === branchId ? [{ id: u.id, name: u.fullName, position: u.position, level: u.level }] : [];
+    return plan?.kind === "WORK" && plan.branchId === branchId ? [{ id: u.id, name: u.fullName, role: u.role, position: u.position, level: u.level }] : [];
   });
 }
 
