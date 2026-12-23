@@ -253,6 +253,7 @@ export function ProductsView({ products, branches, canEdit }: { products: Produc
               key={panel.product.id}
               product={panel.product}
               branches={branches}
+              canUseAll={canEdit}
               initialBranch={branch !== ALL ? branch : branches.length === 1 ? branches[0].id : ""}
               onCancel={() => setPanel(null)}
               onDone={done}

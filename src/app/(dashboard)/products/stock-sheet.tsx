@@ -9,17 +9,17 @@ import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { SimpleSelect } from "@/components/ui/simple-select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { STOCK_MOVEMENT_LABEL } from "@/lib/catalog";
+import { ALL_BRANCHES, STOCK_MOVEMENT_LABEL } from "@/lib/catalog";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { changeStock, getStockHistory } from "./actions";
 import type { ProductRow, StockHistoryRow } from "./types";
 
 type Mode = "RECEIVE" | "COUNT";
-type Props = { product: ProductRow; branches: BranchOption[]; initialBranch: string; onCancel: () => void; onDone: (message: string) => void };
+type Props = { product: ProductRow; branches: BranchOption[]; canUseAll: boolean; initialBranch: string; onCancel: () => void; onDone: (message: string) => void };
 
 // Nhập hàng hoặc kiểm kho cho một sản phẩm, kèm 20 lần thay đổi gần nhất
-export function StockSheet({ product, branches, initialBranch, onCancel, onDone }: Props) {
+export function StockSheet({ product, branches, canUseAll, initialBranch, onCancel, onDone }: Props) {
   const [mode, setMode] = useState<Mode>("RECEIVE");
   const [branchId, setBranchId] = useState(initialBranch);
   const [quantity, setQuantity] = useState<number | null>(null);
@@ -40,7 +40,9 @@ export function StockSheet({ product, branches, initialBranch, onCancel, onDone 
     };
   }, [product.id]);
 
-  const current = product.stocks.find((s) => s.branchId === branchId)?.quantity ?? 0;
+  const all = branchId === ALL_BRANCHES;
+  const stockAt = (id: string) => product.stocks.find((s) => s.branchId === id)?.quantity ?? 0;
+  const current = stockAt(branchId);
   const after = quantity === null ? null : mode === "RECEIVE" ? current + quantity : quantity;
 
   function submit() {
@@ -65,30 +67,71 @@ export function StockSheet({ product, branches, initialBranch, onCancel, onDone 
       onCancel={onCancel}
       onSubmit={submit}
     >
-      <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)}>
+      <Tabs value={mode} onValueChange={(v) => {
+          setMode(v as Mode);
+          if (v === "COUNT" && all) setBranchId(""); // kiểm kho phải đếm từng nơi
+        }}>
         <TabsList>
           <TabsTrigger value="RECEIVE">Nhập hàng</TabsTrigger>
           <TabsTrigger value="COUNT">Kiểm kho</TabsTrigger>
         </TabsList>
       </Tabs>
       <FormField label="Chi nhánh" htmlFor="branch" error={errors.branchId}>
-        <SimpleSelect id="branch" value={branchId} onValueChange={setBranchId} options={branches.map((b) => ({ value: b.id, label: b.name }))} placeholder="Chọn chi nhánh" className="h-9" />
+        {canUseAll ? (
+          <SimpleSelect
+            id="branch"
+            value={branchId}
+            onValueChange={setBranchId}
+            options={[
+              ...(mode === "RECEIVE" && branches.length > 1 ? [{ value: ALL_BRANCHES, label: "Tất cả chi nhánh" }] : []),
+              ...branches.map((b) => ({ value: b.id, label: b.name })),
+            ]}
+            placeholder="Chọn chi nhánh"
+            className="h-9"
+          />
+        ) : (
+          <Input id="branch" value={branches[0]?.name ?? "Chi nhánh đang tạm đóng"} readOnly className="h-9 bg-muted" />
+        )}
       </FormField>
       <FormField
-        label={mode === "RECEIVE" ? "Số lượng nhập thêm" : "Số đếm được thực tế"}
+        label={all ? "Số lượng nhập cho mỗi chi nhánh" : mode === "RECEIVE" ? "Số lượng nhập thêm" : "Số đếm được thực tế"}
         htmlFor="quantity"
         error={errors.quantity}
         hint={
-          branchId && (
-          <>
-            Trong kho đang có <b className="tabular-nums">{current}</b>
-            {after !== null && (
+          all ? (
+            <span className="block space-y-0.5 tabular-nums">
+              {branches.map((b) => (
+                <span key={b.id} className="flex justify-between gap-3">
+                  <span>{b.name}</span>
+                  <span className="shrink-0">
+                    {stockAt(b.id)}
+                    {quantity !== null && (
+                      <>
+                        {" → "}
+                        <b className="text-foreground">{stockAt(b.id) + quantity}</b>
+                      </>
+                    )}
+                  </span>
+                </span>
+              ))}
+              {quantity !== null && (
+                <b className="block pt-1 text-foreground">
+                  Tổng nhập {quantity} x {branches.length} = {quantity * branches.length} cái
+                </b>
+              )}
+            </span>
+          ) : (
+            branchId && (
               <>
-                {" "}
-                → sau khi lưu còn <b className="text-foreground tabular-nums">{after}</b>
+                Trong kho đang có <b className="tabular-nums">{current}</b>
+                {after !== null && (
+                  <>
+                    {" "}
+                    → sau khi lưu còn <b className="text-foreground tabular-nums">{after}</b>
+                  </>
+                )}
               </>
-            )}
-          </>
+            )
           )
         }
       >

@@ -38,3 +38,6 @@ export function levelExtra(extras: LevelExtra[], level: number | null) {
   const applied = extras.filter((e) => e.level <= (level ?? 1)).sort((a, b) => b.level - a.level)[0];
   return applied?.amount ?? 0;
 }
+
+/** Nhập cùng một số lượng cho mọi chi nhánh đang mở (chỉ Admin) */
+export const ALL_BRANCHES = "all";

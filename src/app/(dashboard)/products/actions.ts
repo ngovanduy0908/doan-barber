@@ -6,6 +6,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { cleanBranchPrices } from "@/lib/branch-prices";
+import { ALL_BRANCHES } from "@/lib/catalog";
 import { canEditCatalog, canUseBranch, CATALOG_VIEW_ROLES } from "@/lib/permissions";
 import { branchPricesSchema, fieldErrorsOf, FORM_ERROR, percentSchema, priceSchema, type ActionResult } from "@/lib/validation";
 import { ProductCategory } from "@/generated/prisma/enums";
@@ -77,7 +78,8 @@ const stockSchema = z
     quantity: z.number({ error: "Nhập số lượng" }).int().min(0, "Từ 0 trở lên").max(100_000, "Quá lớn"),
     note: z.string().trim().max(200, "Ghi chú quá dài").transform((s) => s || null),
   })
-  .refine((d) => d.type === "COUNT" || d.quantity > 0, { path: ["quantity"], message: "Nhập ít nhất 1" });
+  .refine((d) => d.type === "COUNT" || d.quantity > 0, { path: ["quantity"], message: "Nhập ít nhất 1" })
+  .refine((d) => d.type === "RECEIVE" || d.branchId !== ALL_BRANCHES, { path: ["branchId"], message: "Kiểm kho từng chi nhánh một" });
 export type StockInput = z.input<typeof stockSchema>;
 
 export async function changeStock(input: StockInput): Promise<ActionResult> {
@@ -85,28 +87,36 @@ export async function changeStock(input: StockInput): Promise<ActionResult> {
   const parsed = stockSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: FORM_ERROR, fieldErrors: fieldErrorsOf(parsed.error) };
   const { productId, branchId, type, quantity, note } = parsed.data;
-  if (!canUseBranch(user, branchId)) return { ok: false, error: "Bạn chỉ được sửa kho của chi nhánh mình." };
+  const all = branchId === ALL_BRANCHES;
+  if (all ? user.role !== "ADMIN" : !canUseBranch(user, branchId)) return { ok: false, error: "Bạn chỉ được sửa kho của chi nhánh mình." };
 
-  const [product, branch] = await Promise.all([
+  const [product, branches] = await Promise.all([
     prisma.product.findUnique({ where: { id: productId }, select: { name: true } }),
-    prisma.branch.findUnique({ where: { id: branchId }, select: { name: true } }),
+    prisma.branch.findMany({ where: all ? { isActive: true } : { id: branchId }, orderBy: { id: "asc" }, select: { id: true, name: true } }),
   ]);
   if (!product) return NOT_FOUND;
-  if (!branch) return { ok: false, error: "Không tìm thấy chi nhánh." };
+  if (!branches.length) return { ok: false, error: "Không tìm thấy chi nhánh." };
 
+  // Chung một giao dịch: nhập cho nhiều chi nhánh thì hoặc được hết, hoặc không chi nhánh nào
   const balance = await prisma.$transaction(async (tx) => {
-    const key = { productId_branchId: { productId, branchId } };
-    await tx.productStock.upsert({ where: key, create: { productId, branchId }, update: {} });
-    // Khóa dòng tồn kho để hai người nhập cùng lúc không đè số của nhau
-    const [row] = await tx.$queryRaw<{ quantity: number }[]>`
-      SELECT "quantity" FROM "ProductStock" WHERE "productId" = ${productId} AND "branchId" = ${branchId} FOR UPDATE`;
-    const next = type === "RECEIVE" ? row.quantity + quantity : quantity;
-    await tx.productStock.update({ where: key, data: { quantity: next } });
-    await tx.stockMovement.create({ data: { productId, branchId, type, change: next - row.quantity, balance: next, note, createdById: user.id } });
+    let next = 0;
+    for (const { id: branchId } of branches) {
+      const key = { productId_branchId: { productId, branchId } };
+      await tx.productStock.upsert({ where: key, create: { productId, branchId }, update: {} });
+      // Khóa dòng tồn kho để hai người nhập cùng lúc không đè số của nhau
+      const [row] = await tx.$queryRaw<{ quantity: number }[]>`
+        SELECT "quantity" FROM "ProductStock" WHERE "productId" = ${productId} AND "branchId" = ${branchId} FOR UPDATE`;
+      next = type === "RECEIVE" ? row.quantity + quantity : quantity;
+      await tx.productStock.update({ where: key, data: { quantity: next } });
+      await tx.stockMovement.create({ data: { productId, branchId, type, change: next - row.quantity, balance: next, note, createdById: user.id } });
+    }
     return next;
   });
   revalidatePath("/products");
-  return { ok: true, message: `${product.name} tại ${branch.name} còn ${balance} cái.` };
+  return {
+    ok: true,
+    message: all ? `Đã nhập ${product.name}: mỗi chi nhánh ${quantity} cái, tổng ${quantity * branches.length} cái.` : `${product.name} tại ${branches[0].name} còn ${balance} cái.`,
+  };
 }
 
 export async function getStockHistory(productId: string): Promise<StockHistoryRow[]> {
