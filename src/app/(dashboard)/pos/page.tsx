@@ -81,6 +81,7 @@ async function PosData({ searchParams }: { searchParams: Search }) {
       header={header}
       branchId={branch.id}
       selfId={roster.some((p) => p.id === user.id) ? user.id : null}
+      lockStart={user.role === "STAFF"}
       canDiscount={canAdjustBills(user)}
       roster={roster}
       services={services.map(({ branchPrices, ...s }) => ({ ...s, price: priceAt({ price: s.price, branchPrices }, branch.id) }))}

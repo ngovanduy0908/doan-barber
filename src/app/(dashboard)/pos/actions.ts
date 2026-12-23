@@ -5,13 +5,14 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { billCode, canHaveHelper, canPerform, commissionOf, extraFor, rateOf, splitDiscount, transferRefOf } from "@/lib/billing";
+import { afterHoursRates, billCode, canHaveHelper, canPerform, commissionOf, extraFor, rateOf, splitDiscount, transferRefOf } from "@/lib/billing";
 import { priceAt } from "@/lib/catalog";
-import { fromDb, toDb, vnDate, vnDateTime } from "@/lib/dates";
+import { fromDb, monthOf, toDb, vnDate, vnDateTime, vnTime } from "@/lib/dates";
 import { vnd } from "@/lib/format";
 import { canAdjustBills, canUseBranch, CLOSE_ROLES } from "@/lib/permissions";
 import { normalizePhone } from "@/lib/phone";
 import { getBillingAccess, getRoster } from "@/lib/pos-access";
+import { getShopSetting } from "@/lib/shop-setting";
 import { plainText } from "@/lib/text";
 import { fieldErrorsOf, FORM_ERROR, type ActionResult } from "@/lib/validation";
 import { PaymentMethod } from "@/generated/prisma/enums";
@@ -73,16 +74,23 @@ export async function createBill(input: BillInput): Promise<BillResult> {
   if (d.tip > 0 && d.paymentMethod !== "TRANSFER") return bad("tip", "Tip tiền mặt thợ cầm luôn, không cần ghi");
   const today = vnDate();
   const now = new Date();
-  const startedAt = vnDateTime(today, d.startTime);
+  let startedAt = vnDateTime(today, d.startTime);
+  // Giờ bắt đầu quyết định mức hoa hồng ngoài giờ: thợ tự lên phiếu theo số thì lấy giờ đã bấm, không cho sửa
+  if (user.role === "STAFF" && d.ticketId) {
+    const ticket = await prisma.queueTicket.findUnique({ where: { id: d.ticketId }, select: { startedAt: true } });
+    if (ticket?.startedAt) startedAt = vnDateTime(vnDate(ticket.startedAt), vnTime(ticket.startedAt));
+  }
   if (startedAt > now) return bad("startTime", "Giờ bắt đầu chưa tới");
 
   const ids = (kind: "SERVICE" | "PRODUCT") => [...new Set(d.lines.filter((l) => l.kind === kind).map((l) => l.id))];
   const branchPrices = { where: { branchId: d.branchId }, select: { branchId: true, price: true } };
-  const [roster, services, products] = await Promise.all([
+  const [roster, services, products, { afterHours: rule }] = await Promise.all([
     getRoster(d.branchId),
     prisma.service.findMany({ where: { id: { in: ids("SERVICE") }, isActive: true }, include: { commissions: true, levelExtras: true, branchPrices } }),
     prisma.product.findMany({ where: { id: { in: ids("PRODUCT") }, isActive: true }, include: { branchPrices } }),
+    getShopSetting(),
   ]);
+  const afterHours = rule.percent > 0 && vnTime(startedAt) >= rule.from;
 
   // Tính từng dòng
   type Draft = {
@@ -113,6 +121,7 @@ export async function createBill(input: BillInput): Promise<BillResult> {
         if (helper?.position !== "ASSISTANT_BARBER" || !canHaveHelper(s.category, s.commissions, person.position)) return { ok: false, error: `${s.name}: chọn lại thợ phụ.` };
         staff.push({ userId: helper.id, position: helper.position, ratePercent: rateOf(s.commissions, "ASSISTANT_BARBER") });
       }
+      if (afterHours) afterHoursRates(staff.map((x) => x.ratePercent), rule.percent).forEach((rate, i) => (staff[i].ratePercent = rate));
       drafts.push({ serviceId: s.id, name: s.name, quantity: 1, unitPrice, levelExtra: extra, customerAsked: line.asked, staff });
     } else {
       const p = products.find((x) => x.id === line.id);
@@ -179,6 +188,7 @@ export async function createBill(input: BillInput): Promise<BillResult> {
           tip: d.tip,
           tipUserId: d.tip ? d.tipUserId : null,
           startedAt,
+          afterHours,
           note: d.note,
           createdById: user.id,
           lines: {
@@ -238,6 +248,8 @@ export async function cancelBill(id: string, reason: string): Promise<ActionResu
       const name = billCode(fromDb(bill.businessDate), bill.number);
       if (bill.status === "CANCELLED") throw new UserError(`Phiếu ${name} đã hủy trước đó.`);
       if (bill.cashCloseId) throw new UserError(`Phiếu ${name} đã chốt ca nên không hủy được.`);
+      const month = monthOf(fromDb(bill.businessDate));
+      if (await tx.payrollLock.findUnique({ where: { month } })) throw new UserError(`Tháng ${Number(month.slice(5))} đã chốt lương nên không hủy phiếu ${name} được.`);
       await tx.bill.update({ where: { id }, data: { status: "CANCELLED", cancelledAt: new Date(), cancelledById: user.id, cancelReason: why.data } });
       await moveStock(tx, bill.branchId, bill.lines, 1, `Hủy phiếu ${name}`, user.id);
       if (bill.customerId) {

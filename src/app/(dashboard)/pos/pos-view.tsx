@@ -43,6 +43,8 @@ type Props = {
   branchId: string;
   selfId: string | null;
   canDiscount: boolean;
+  /** Thợ không sửa được giờ bắt đầu lấy từ số thứ tự */
+  lockStart: boolean;
   roster: RosterPerson[];
   services: PosService[];
   products: PosProduct[];
@@ -107,7 +109,7 @@ export function PosView({ header, wantedTicket, ...props }: Props) {
   );
 }
 
-function Ticket({ branchId, selfId, canDiscount, roster, services, products, bank, multiBranch, serving, ticket, onDone }: Omit<Props, "header" | "wantedTicket"> & { ticket: ServingTicket | null; onDone: (d: Done) => void }) {
+function Ticket({ branchId, selfId, canDiscount, lockStart, roster, services, products, bank, multiBranch, serving, ticket, onDone }: Omit<Props, "header" | "wantedTicket"> & { ticket: ServingTicket | null; onDone: (d: Done) => void }) {
   const [clientKey] = useState(newKey);
   const [q, setQ] = useState("");
   const [group, setGroup] = useState<ServiceCategory | "all" | "products">("all");
@@ -409,7 +411,7 @@ function Ticket({ branchId, selfId, canDiscount, roster, services, products, ban
 
           <div className="grid grid-cols-2 gap-3">
             <FormField label="Giờ bắt đầu làm" htmlFor="startTime" error={errors.startTime} hint={ticket && startTime === ticket.startTime ? "Lấy từ hàng chờ" : startTime ? undefined : "Để trống web tự tính"}>
-              <Input id="startTime" type="time" value={startTime ?? ""} onChange={(e) => setStartTime(e.target.value || null)} className="h-9" aria-invalid={!!errors.startTime} />
+              <Input id="startTime" type="time" disabled={lockStart && !!ticket} value={startTime ?? ""} onChange={(e) => setStartTime(e.target.value || null)} className="h-9" aria-invalid={!!errors.startTime} />
             </FormField>
             <FormField label="Ghi chú" htmlFor="note" error={errors.note}>
               <Input id="note" value={note} onChange={(e) => setNote(e.target.value)} className="h-9" />

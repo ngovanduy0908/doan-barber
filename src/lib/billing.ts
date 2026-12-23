@@ -37,6 +37,15 @@ export function splitDiscount(amounts: number[], discount: number): number[] {
 
 export const commissionOf = (amount: number, ratePercent: number) => Math.round((amount * ratePercent) / 100);
 
+/**
+ * Khách bắt đầu làm ngoài giờ: cả nhóm thợ hưởng `percent`% dịch vụ. Thợ phụ giữ mức thường, phần còn lại về thợ chính.
+ * Mức thường đang cao hơn thì giữ nguyên. Phần tử đầu là thợ chính.
+ */
+export const afterHoursRates = (rates: number[], percent: number) => {
+  const helpers = rates.slice(1).reduce((a, b) => a + b, 0);
+  return [Math.max(rates[0], percent - helpers), ...rates.slice(1)];
+};
+
 /** "2026-12-23", 7 -> "261223-007" */
 export const billCode = (businessDate: string, number: number) => `${businessDate.slice(2).replaceAll("-", "")}-${String(number).padStart(3, "0")}`;
 

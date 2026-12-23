@@ -62,25 +62,27 @@ enum StockMovementType {
 // ───────────────────────── Chi nhánh ─────────────────────────
 
 model Branch {
-  id           String   @id @default(cuid())
-  name         String
-  address      String? // số nhà, tên đường (phần nhập tay)
+  id              String   @id @default(cuid())
+  name            String
+  address         String? // số nhà, tên đường (phần nhập tay)
   // Mã tỉnh / xã phường theo src/data/vn-divisions.json
-  provinceCode Int?
-  wardCode     Int?
+  provinceCode    Int?
+  wardCode        Int?
   // Vị trí cửa hàng chấm trên bản đồ (sau này dùng để kiểm tra check-in)
-  latitude     Float?
-  longitude    Float?
+  latitude        Float?
+  longitude       Float?
   // Chưa dùng: số hiển thị lấy trực tiếp từ tài khoản quản lý chi nhánh và chủ chuỗi
-  phone        String?
+  phone           String?
   // Giờ mở / đóng cửa dạng "HH:mm" – dùng khi xếp ca
-  openTime     String   @default("08:00")
-  closeTime    String   @default("21:00")
+  openTime        String   @default("08:00")
+  closeTime       String   @default("21:00")
   // Chi nhánh chưa có thu ngân: cho thợ tự lên phiếu
-  staffCanBill Boolean  @default(false)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  staffCanBill    Boolean  @default(false)
+  // Thưởng chuyên cần mỗi tháng ở chi nhánh này (0 = không thưởng)
+  attendanceBonus Int      @default(0)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   homeStaff      User[]               @relation("HomeBranch")
   shifts         WorkShift[]
@@ -131,6 +133,11 @@ model User {
   createdTickets QueueTicket[]   @relation("TicketCreatedBy")
   wantedTickets  QueueTicket[]   @relation("TicketWantedStaff")
   servedTickets  QueueTicket[]   @relation("TicketStaff")
+  pay            StaffPay?
+  payEntries     PayEntry[]      @relation("PayEntryStaff")
+  createdEntries PayEntry[]      @relation("PayEntryCreatedBy")
+  payrollLocks   PayrollLock[]
+  paySlips       PaySlip[]
 
   lastLoginAt      DateTime?
   // Chống dò mật khẩu: sai 5 lần liên tiếp thì khóa đăng nhập 15 phút
@@ -385,8 +392,9 @@ model Bill {
   tipUserId      String?
   tipUser        User?         @relation("BillTipStaff", fields: [tipUserId], references: [id])
 
-  // Giờ bắt đầu làm: sau này dùng cho mức hoa hồng ngoài giờ (sau 20h)
+  // Giờ bắt đầu làm: từ ShopSetting.afterHoursFrom trở đi thì dịch vụ hưởng mức ngoài giờ
   startedAt     DateTime
+  afterHours    Boolean   @default(false)
   note          String?
   createdAt     DateTime  @default(now())
   createdById   String
@@ -471,13 +479,16 @@ model CashClose {
 
 // Cài đặt chung: chỉ một dòng id = 1
 model ShopSetting {
-  id              Int      @id @default(1)
-  bankBin         String? // mã ngân hàng theo VietQR
-  bankAccount     String?
-  bankAccountName String?
-  receiptWidth    Int      @default(80) // khổ giấy in: 58 hoặc 80 (mm)
-  receiptNote     String   @default("Cảm ơn quý khách, hẹn gặp lại!")
-  updatedAt       DateTime @updatedAt
+  id                Int      @id @default(1)
+  bankBin           String? // mã ngân hàng theo VietQR
+  bankAccount       String?
+  bankAccountName   String?
+  receiptWidth      Int      @default(80) // khổ giấy in: 58 hoặc 80 (mm)
+  receiptNote       String   @default("Cảm ơn quý khách, hẹn gặp lại!")
+  // Khách bắt đầu làm từ giờ này: thợ hưởng tổng cộng từng này % tiền dịch vụ (0 = không áp dụng)
+  afterHoursFrom    String   @default("20:00")
+  afterHoursPercent Int      @default(80)
+  updatedAt         DateTime @updatedAt
 }
 
 // ───────────────────────── Hàng chờ ─────────────────────────
@@ -515,4 +526,59 @@ model QueueTicket {
   updatedAt     DateTime     @updatedAt
 
   @@unique([branchId, businessDate, number])
+}
+
+// ───────────────────────── Bảng lương ─────────────────────────
+
+// Lương cứng để bảng riêng, không nằm trong User: chỉ trang Bảng lương của Admin mới đọc tới
+model StaffPay {
+  userId     String    @id
+  user       User      @relation(fields: [userId], references: [id])
+  baseSalary Int? // trống = chưa nhập, 0 = chỉ hưởng hoa hồng
+  startDate  DateTime? @db.Date // ngày vào làm
+  endDate    DateTime? @db.Date // ngày làm cuối cùng
+  updatedAt  DateTime  @updatedAt
+}
+
+enum PayEntryType {
+  BONUS // Thưởng thêm
+  ADVANCE // Ứng lương
+  PENALTY // Phạt, trừ
+  LATE // Đi muộn: không có tiền, chỉ mất thưởng chuyên cần
+}
+
+model PayEntry {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation("PayEntryStaff", fields: [userId], references: [id])
+  type        PayEntryType
+  date        DateTime     @db.Date
+  amount      Int          @default(0)
+  note        String?
+  createdById String
+  createdBy   User         @relation("PayEntryCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime     @default(now())
+
+  @@index([date])
+}
+
+// Tháng đã chốt lương. Phiếu lương được CHÉP LẠI toàn bộ: đổi mức lương sau này không làm sai tháng cũ
+model PayrollLock {
+  month      String    @id // "2026-12"
+  lockedAt   DateTime  @default(now())
+  lockedById String
+  lockedBy   User      @relation(fields: [lockedById], references: [id])
+  slips      PaySlip[]
+}
+
+model PaySlip {
+  id     String      @id @default(cuid())
+  month  String
+  lock   PayrollLock @relation(fields: [month], references: [month], onDelete: Cascade)
+  userId String
+  user   User        @relation(fields: [userId], references: [id])
+  net    Int
+  data   Json // dạng Slip trong src/lib/payroll.ts
+
+  @@unique([month, userId])
 }
