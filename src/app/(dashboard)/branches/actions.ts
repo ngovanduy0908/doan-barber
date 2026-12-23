@@ -83,12 +83,12 @@ export async function deleteBranch(id: string): Promise<BranchActionResult> {
   if (!(await isAdmin())) return { ok: false, error: "Chỉ Admin được xóa chi nhánh." };
   const branch = await prisma.branch.findUnique({
     where: { id },
-    select: { name: true, isActive: true, _count: { select: { homeStaff: true, shifts: true, stockMovements: true, customers: true } } },
+    select: { name: true, isActive: true, _count: { select: { homeStaff: true, shifts: true, stockMovements: true, customers: true, bills: true, cashCloses: true } } },
   });
   if (!branch) return { ok: false, error: "Không tìm thấy chi nhánh." };
 
   const c = branch._count;
-  if (c.homeStaff + c.shifts + c.stockMovements + c.customers > 0) {
+  if (c.homeStaff + c.shifts + c.stockMovements + c.customers + c.bills + c.cashCloses > 0) {
     return { ok: false, error: `${branch.name} đã có dữ liệu (nhân viên, ca làm, hàng trong kho hoặc khách) nên không xóa được. Hãy dùng “Tạm đóng” thay thế.` };
   }
   if (branch.isActive && (await prisma.branch.count({ where: { isActive: true } })) <= 1) {

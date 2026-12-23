@@ -76,6 +76,8 @@ model Branch {
   // Giờ mở / đóng cửa dạng "HH:mm" – dùng khi xếp ca
   openTime     String   @default("08:00")
   closeTime    String   @default("21:00")
+  // Chi nhánh chưa có thu ngân: cho thợ tự lên phiếu
+  staffCanBill Boolean  @default(false)
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -87,6 +89,8 @@ model Branch {
   stocks         ProductStock[]
   stockMovements StockMovement[]
   customers      Customer[]
+  bills          Bill[]
+  cashCloses     CashClose[]
 }
 
 // ───────────────────────── Nhân sự ─────────────────────────
@@ -118,6 +122,11 @@ model User {
   stockMovements StockMovement[]
   daysOff        DayOff[]        @relation("DayOffStaff")
   createdDaysOff DayOff[]        @relation("DayOffCreatedBy")
+  createdBills   Bill[]          @relation("BillCreatedBy")
+  cancelledBills Bill[]          @relation("BillCancelledBy")
+  tips           Bill[]          @relation("BillTipStaff")
+  billWork       BillStaff[]
+  cashCloses     CashClose[]
 
   lastLoginAt      DateTime?
   // Chống dò mật khẩu: sai 5 lần liên tiếp thì khóa đăng nhập 15 phút
@@ -215,6 +224,7 @@ model Service {
   commissions  ServiceCommission[]
   branchPrices ServiceBranchPrice[]
   levelExtras  ServiceLevelExtra[]
+  billLines    BillLine[]
 }
 
 // Tiền cộng thêm khi khách CHỌN thợ chính bậc cao (bậc 1 = giá thường, không có dòng).
@@ -272,6 +282,7 @@ model Product {
   branchPrices ProductBranchPrice[]
   stocks       ProductStock[]
   movements    StockMovement[]
+  billLines    BillLine[]
 }
 
 model ProductBranchPrice {
@@ -319,15 +330,147 @@ model StockMovement {
 // ───────────────────────── Khách hàng ─────────────────────────
 
 model Customer {
-  id        String   @id @default(cuid())
-  fullName  String
-  phone     String?  @unique
-  note      String?
+  id          String    @id @default(cuid())
+  fullName    String
+  phone       String?   @unique
+  note        String?
   // Chi nhánh khách đến lần đầu (khách vẫn dùng được ở mọi chi nhánh)
-  branchId  String?
-  branch    Branch?  @relation(fields: [branchId], references: [id])
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  branchId    String?
+  branch      Branch?   @relation(fields: [branchId], references: [id])
+  // Tên không dấu, viết thường để tìm kiếm
+  searchName  String    @default("")
+  lastVisitAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  bills       Bill[]
 
   @@index([branchId])
+  @@index([lastVisitAt])
+}
+
+enum PaymentMethod {
+  CASH // Tiền mặt, để tại quầy
+  TRANSFER // Chuyển khoản vào tài khoản công ty
+}
+
+enum BillStatus {
+  PAID
+  CANCELLED
+}
+
+// Phiếu tính tiền. Giá, % hoa hồng được CHÉP LẠI lúc lưu: đổi bảng giá sau này không làm sai phiếu cũ
+model Bill {
+  id           String     @id @default(cuid())
+  clientKey    String     @unique // chống lưu hai lần khi bấm nhầm hoặc mạng chậm
+  branchId     String
+  branch       Branch     @relation(fields: [branchId], references: [id])
+  businessDate DateTime   @db.Date
+  number       Int // số thứ tự trong ngày của chi nhánh
+  status       BillStatus @default(PAID)
+  customerId   String?
+  customer     Customer?  @relation(fields: [customerId], references: [id])
+
+  subtotal       Int
+  discount       Int           @default(0)
+  discountReason String?
+  total          Int // doanh thu = subtotal - discount, KHÔNG gồm tip
+  paymentMethod  PaymentMethod
+  transferRef    String? // nội dung chuyển khoản trong mã QR, để dò với sao kê
+  // Tip chuyển khoản: tiền của thợ, trả lại bằng tiền mặt ở quầy khi chốt ca (tip tiền mặt thợ cầm luôn, không ghi)
+  tip            Int           @default(0)
+  tipUserId      String?
+  tipUser        User?         @relation("BillTipStaff", fields: [tipUserId], references: [id])
+
+  // Giờ bắt đầu làm: sau này dùng cho mức hoa hồng ngoài giờ (sau 20h)
+  startedAt     DateTime
+  note          String?
+  createdAt     DateTime  @default(now())
+  createdById   String
+  createdBy     User      @relation("BillCreatedBy", fields: [createdById], references: [id])
+  cancelledAt   DateTime?
+  cancelledById String?
+  cancelledBy   User?     @relation("BillCancelledBy", fields: [cancelledById], references: [id])
+  cancelReason  String?
+
+  cashCloseId String? // đã chốt ca thì không hủy được nữa
+  cashClose   CashClose? @relation("CloseBills", fields: [cashCloseId], references: [id])
+  tipCloseId  String? // lần chốt ca đã trả tip; trống = còn nợ tip
+  tipClose    CashClose? @relation("CloseTips", fields: [tipCloseId], references: [id])
+
+  lines BillLine[]
+
+  @@unique([branchId, businessDate, number])
+  @@index([customerId])
+  @@index([cashCloseId])
+}
+
+model BillLine {
+  id            String   @id @default(cuid())
+  billId        String
+  bill          Bill     @relation(fields: [billId], references: [id], onDelete: Cascade)
+  sort          Int
+  serviceId     String?
+  service       Service? @relation(fields: [serviceId], references: [id])
+  productId     String?
+  product       Product? @relation(fields: [productId], references: [id])
+  name          String
+  quantity      Int      @default(1)
+  unitPrice     Int // đã gồm tiền cộng thêm theo bậc
+  levelExtra    Int      @default(0) // phần cộng thêm vì khách chọn thợ giỏi
+  customerAsked Boolean  @default(false) // khách yêu cầu đích danh thợ
+  discount      Int      @default(0) // phần giảm giá của phiếu chia cho dòng này
+  amount        Int // unitPrice x quantity - discount, dùng tính hoa hồng
+
+  staff BillStaff[]
+
+  @@index([billId])
+}
+
+// Ai làm dòng này và được hưởng bao nhiêu
+model BillStaff {
+  id          String    @id @default(cuid())
+  lineId      String
+  line        BillLine  @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  position    Position?
+  ratePercent Int
+  amount      Int
+
+  @@unique([lineId, userId])
+  @@index([userId])
+}
+
+// Chốt ca: đếm tiền mặt tại quầy, trả tip chuyển khoản cho thợ
+model CashClose {
+  id           String   @id @default(cuid())
+  branchId     String
+  branch       Branch   @relation(fields: [branchId], references: [id])
+  closedAt     DateTime @default(now())
+  closedById   String
+  closedBy     User     @relation(fields: [closedById], references: [id])
+  openingCash  Int // tiền để lại quầy từ lần chốt trước
+  cashIn       Int // tiền mặt thu từ phiếu
+  tipPaid      Int // trả tip cho thợ
+  expense      Int // chi khác lấy từ quầy
+  expectedCash Int // = openingCash + cashIn - tipPaid - expense
+  countedCash  Int // đếm thực tế
+  leftInDrawer Int // để lại cho ca sau
+  note         String?
+
+  bills Bill[] @relation("CloseBills")
+  tips  Bill[] @relation("CloseTips")
+
+  @@index([branchId, closedAt])
+}
+
+// Cài đặt chung: chỉ một dòng id = 1
+model ShopSetting {
+  id              Int      @id @default(1)
+  bankBin         String? // mã ngân hàng theo VietQR
+  bankAccount     String?
+  bankAccountName String?
+  receiptWidth    Int      @default(80) // khổ giấy in: 58 hoặc 80 (mm)
+  receiptNote     String   @default("Cảm ơn quý khách, hẹn gặp lại!")
+  updatedAt       DateTime @updatedAt
 }

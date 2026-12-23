@@ -33,8 +33,8 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { title: "Tổng quan", href: "/", icon: LayoutDashboard },
       { title: "Lịch hẹn", href: "/appointments", icon: CalendarClock, soon: true },
-      { title: "Thu ngân", href: "/pos", icon: Receipt, soon: true },
-      { title: "Khách hàng", href: "/customers", icon: UserRound, soon: true },
+      { title: "Thu ngân", href: "/pos", icon: Receipt },
+      { title: "Khách hàng", href: "/customers", icon: UserRound, roles: ["ADMIN", "MANAGER", "CASHIER"] },
     ],
   },
   {
@@ -51,7 +51,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { title: "Sản phẩm & kho", href: "/products", icon: Package, roles: ["ADMIN", "MANAGER"] },
       { title: "Chi nhánh", href: "/branches", icon: Store, roles: ["ADMIN", "MANAGER"] },
       { title: "Báo cáo", href: "/reports", icon: BarChart3, soon: true },
-      { title: "Cài đặt", href: "/settings", icon: Settings, soon: true },
+      { title: "Cài đặt", href: "/settings", icon: Settings, roles: ["ADMIN"] },
     ],
   },
 ];

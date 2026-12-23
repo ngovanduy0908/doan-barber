@@ -71,8 +71,9 @@ export async function setServiceActive(id: string, isActive: boolean): Promise<A
 
 export async function deleteService(id: string): Promise<ActionResult> {
   if (!(await isEditor())) return DENIED;
-  const service = await prisma.service.findUnique({ where: { id }, select: { name: true } });
+  const service = await prisma.service.findUnique({ where: { id }, select: { name: true, _count: { select: { billLines: true } } } });
   if (!service) return NOT_FOUND;
+  if (service._count.billLines > 0) return { ok: false, error: `${service.name} đã có trong phiếu tính tiền nên không xóa được. Hãy dùng “Tạm ngưng” thay thế.` };
   await prisma.service.delete({ where: { id } });
   revalidatePath("/", "layout");
   return { ok: true, message: `Đã xóa ${service.name}.` };

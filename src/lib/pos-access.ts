@@ -1,0 +1,74 @@
+import "server-only";
+// Ai được lên phiếu ở chi nhánh nào, và hôm nay ai đang làm ở đó
+import { prisma } from "@/lib/prisma";
+import type { CurrentUser } from "@/lib/auth";
+import { toDb, vnDate, vnTime } from "@/lib/dates";
+import { dayPlan } from "@/lib/schedule";
+import { getWorkRules } from "@/lib/work-rules";
+import type { Position, Role } from "@/generated/prisma/enums";
+
+export type RosterPerson = { id: string; name: string; position: Position | null; level: number | null };
+
+const planSelect = (date: string) => ({
+  shifts: { where: { workDate: toDb(date) }, select: { branchId: true, startAt: true, endAt: true, note: true } },
+  daysOff: { where: { offDate: toDb(date) }, select: { type: true, note: true } },
+});
+type PlanRow = {
+  homeBranchId: string | null;
+  shifts: { branchId: string; startAt: Date; endAt: Date; note: string | null }[];
+  daysOff: Parameters<typeof dayPlan>[2][];
+};
+function planOf(u: PlanRow, rules: Awaited<ReturnType<typeof getWorkRules>>) {
+  if (!u.homeBranchId) return null;
+  const s = u.shifts[0];
+  return dayPlan(u.homeBranchId, rules, u.daysOff[0], s && { branchId: s.branchId, start: vnTime(s.startAt), end: vnTime(s.endAt), note: s.note });
+}
+
+/** Người đang có ca hôm nay ở chi nhánh */
+export async function getRoster(branchId: string): Promise<RosterPerson[]> {
+  const today = vnDate();
+  const [rules, users] = await Promise.all([
+    getWorkRules(),
+    prisma.user.findMany({
+      where: { isActive: true, role: { not: "ADMIN" }, OR: [{ homeBranchId: branchId }, { shifts: { some: { branchId, workDate: toDb(today) } } }] },
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+      select: { id: true, fullName: true, position: true, level: true, homeBranchId: true, ...planSelect(today) },
+    }),
+  ]);
+  return users.flatMap((u) => {
+    const plan = planOf(u, rules);
+    return plan?.kind === "WORK" && plan.branchId === branchId ? [{ id: u.id, name: u.fullName, position: u.position, level: u.level }] : [];
+  });
+}
+
+type Access = { branches: { id: string; name: string }[]; reason: string | null };
+
+/** Các chi nhánh người này được lên phiếu hôm nay; rỗng thì reason nói vì sao */
+export async function getBillingAccess(user: CurrentUser): Promise<Access> {
+  const select = { id: true, name: true, staffCanBill: true } as const;
+  if (user.role === "ADMIN") {
+    return { branches: await prisma.branch.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" }, select }), reason: "Chưa có chi nhánh nào đang hoạt động." };
+  }
+
+  let branchId = user.homeBranchId;
+  if (user.role !== "MANAGER") {
+    const [rules, row] = await Promise.all([
+      getWorkRules(),
+      prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { homeBranchId: true, ...planSelect(vnDate()) } }),
+    ]);
+    const plan = planOf(row, rules);
+    if (plan?.kind !== "WORK") return { branches: [], reason: "Hôm nay bạn nghỉ theo lịch nên không lên phiếu được. Nếu bạn vẫn đi làm, nhờ quản lý sửa lịch." };
+    branchId = plan.branchId;
+  }
+  const branch = branchId ? await prisma.branch.findFirst({ where: { id: branchId, isActive: true }, select }) : null;
+  if (!branch) return { branches: [], reason: "Chi nhánh của bạn đang tạm đóng." };
+  if (user.role === "STAFF" && !branch.staffCanBill) return { branches: [], reason: `${branch.name} đang để thu ngân hoặc quản lý lên phiếu.` };
+  return { branches: [branch], reason: null };
+}
+
+/** Lọc phiếu người này được xem. Thợ chỉ thấy phiếu mình lên hoặc mình có làm */
+export function billScope(user: { id: string; role: Role; homeBranchId: string | null }, branches: { id: string }[]) {
+  if (user.role === "ADMIN") return {};
+  if (user.role === "STAFF") return { OR: [{ createdById: user.id }, { lines: { some: { staff: { some: { userId: user.id } } } } }] };
+  return { branchId: { in: [...new Set([...branches.map((b) => b.id), ...(user.homeBranchId ? [user.homeBranchId] : [])])] } };
+}

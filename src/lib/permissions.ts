@@ -54,3 +54,14 @@ export const CATALOG_VIEW_ROLES: Role[] = ["ADMIN", "MANAGER"];
 export function canEditCatalog(actor: Pick<Actor, "role">): boolean {
   return actor.role === "ADMIN";
 }
+
+/** Giảm giá, hủy phiếu: chỉ Quản lý (chi nhánh mình, xem canUseBranch) và Admin */
+export function canAdjustBills(actor: Pick<Actor, "role">): boolean {
+  return actor.role === "ADMIN" || actor.role === "MANAGER";
+}
+
+/** Ai được đếm tiền chốt ca. Thợ tự lên phiếu thì không tự chốt */
+export const CLOSE_ROLES: Role[] = ["ADMIN", "MANAGER", "CASHIER"];
+
+/** Ai được xem danh sách khách hàng */
+export const CUSTOMER_VIEW_ROLES: Role[] = ["ADMIN", "MANAGER", "CASHIER"];
