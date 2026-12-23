@@ -8,7 +8,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { toDb, vnDate, vnTime } from "@/lib/dates";
 import { POSITION_LABEL } from "@/lib/labels";
 import { getQueueAccess, getRoster } from "@/lib/pos-access";
-import { canServe } from "@/lib/queue";
+import { canServe, canTakeNumber } from "@/lib/queue";
 import { QueueView } from "./queue-view";
 import type { QueueRow } from "./types";
 
@@ -73,6 +73,7 @@ async function QueueData({ searchParams }: { searchParams: Search }) {
       branches={branches.map(({ id, name }) => ({ id, name }))}
       branchId={branch.id}
       selfId={user.id}
+      canTake={canTakeNumber(user, branch)}
       canBill={user.role !== "STAFF" || branch.staffCanBill}
       waiting={rowsOf("WAITING")}
       serving={serving}

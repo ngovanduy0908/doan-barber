@@ -90,7 +90,7 @@ export function SettingsView({ setting, branches }: Props) {
       <Card className="gap-3 p-5">
         <div>
           <h2 className="font-semibold">Thợ tự lên phiếu</h2>
-          <p className="text-sm text-muted-foreground">Bật cho chi nhánh chưa có thu ngân. Thợ chỉ lên được phiếu mình làm, không giảm giá, không hủy phiếu.</p>
+          <p className="text-sm text-muted-foreground">Bật cho chi nhánh chưa có thu ngân: thợ được lấy số cho khách và lên phiếu. Thợ chỉ lên được phiếu mình làm, không giảm giá, không hủy phiếu.</p>
         </div>
         <div className="divide-y rounded-lg border">
           {branches.map((b) => (

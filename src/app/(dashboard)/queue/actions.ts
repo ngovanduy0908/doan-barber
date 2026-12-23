@@ -8,7 +8,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { toDb, vnDate } from "@/lib/dates";
 import { normalizePhone } from "@/lib/phone";
 import { getQueueAccess, getRoster } from "@/lib/pos-access";
-import { canServe } from "@/lib/queue";
+import { canServe, canTakeNumber } from "@/lib/queue";
 import { fieldErrorsOf, FORM_ERROR, type ActionResult } from "@/lib/validation";
 
 const takeSchema = z.object({
@@ -27,7 +27,9 @@ export async function takeNumber(input: TakeInput): Promise<TakeResult> {
   if (!parsed.success) return { ok: false, error: FORM_ERROR, fieldErrors: fieldErrorsOf(parsed.error) };
   const d = parsed.data;
   const access = await getQueueAccess(user);
-  if (!access.branches.some((b) => b.id === d.branchId)) return { ok: false, error: access.reason ?? "Bạn không lấy số được ở chi nhánh này." };
+  const branch = access.branches.find((b) => b.id === d.branchId);
+  if (!branch) return { ok: false, error: access.reason ?? "Bạn không lấy số được ở chi nhánh này." };
+  if (!canTakeNumber(user, branch)) return { ok: false, error: `${branch.name} đang để thu ngân hoặc quản lý lấy số cho khách.` };
   const phone = d.phone ? normalizePhone(d.phone) : null;
   if (d.phone && !phone) return { ok: false, error: FORM_ERROR, fieldErrors: { phone: "Số điện thoại chưa đúng" } };
   if (d.wantedStaffId && !(await getRoster(d.branchId)).some((p) => p.id === d.wantedStaffId && canServe(p.position))) {

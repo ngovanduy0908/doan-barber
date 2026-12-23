@@ -23,6 +23,7 @@ type Props = {
   branches: { id: string; name: string }[];
   branchId: string;
   selfId: string;
+  canTake: boolean;
   canBill: boolean;
   waiting: QueueRow[];
   serving: QueueRow[];
@@ -34,7 +35,7 @@ type Props = {
 
 const REFRESH_MS = 15_000;
 
-export function QueueView({ branches, branchId, selfId, canBill, waiting, serving, left, doneCount, averageWait, workers }: Props) {
+export function QueueView({ branches, branchId, selfId, canTake, canBill, waiting, serving, left, doneCount, averageWait, workers }: Props) {
   const router = useRouter();
   const [taking, setTaking] = useState(false);
   const [starting, setStarting] = useState<QueueRow | null>(null);
@@ -80,16 +81,18 @@ export function QueueView({ branches, branchId, selfId, canBill, waiting, servin
           ) : (
             <p className="text-sm text-muted-foreground">{branches[0].name}</p>
           )}
-          <Button className="h-11 w-full px-6 text-base sm:w-auto" onClick={() => setTaking(true)}>
-            <Ticket className="size-5" /> Lấy số
-          </Button>
+          {canTake && (
+            <Button className="h-11 w-full px-6 text-base sm:w-auto" onClick={() => setTaking(true)}>
+              <Ticket className="size-5" /> Lấy số
+            </Button>
+          )}
         </div>
       </div>
 
       <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
-        <Column title="Đang chờ" count={waiting.length} empty="Chưa có khách chờ. Khách vào thì bấm Lấy số.">
+        <Column title="Đang chờ" count={waiting.length} empty={canTake ? "Chưa có khách chờ. Khách vào thì bấm Lấy số." : "Chưa có khách chờ."}>
           {waiting.map((t) => (
             <Row
               key={t.id}
@@ -114,9 +117,11 @@ export function QueueView({ branches, branchId, selfId, canBill, waiting, servin
               >
                 <UserX className="size-4" /> Khách về
               </Button>
-              <Button variant="outline" size="icon" className="size-10" aria-label={`In số ${t.number}`} title="In số" onClick={() => printTicket(t.id)}>
-                <Printer className="size-4" />
-              </Button>
+              {canTake && (
+                <Button variant="outline" size="icon" className="size-10" aria-label={`In số ${t.number}`} title="In số" onClick={() => printTicket(t.id)}>
+                  <Printer className="size-4" />
+                </Button>
+              )}
             </Row>
           ))}
         </Column>
