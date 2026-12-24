@@ -9,6 +9,8 @@ import { toDb, vnDate, vnTime } from "@/lib/dates";
 import { POSITION_LABEL } from "@/lib/labels";
 import { getQueueAccess, getRoster } from "@/lib/pos-access";
 import { canServe, canTakeNumber, runsQueue } from "@/lib/queue";
+import { Arrivals } from "../appointments/arrivals";
+import { getAppointments } from "../appointments/data";
 import { QueueView } from "./queue-view";
 import type { QueueRow } from "./types";
 
@@ -44,9 +46,11 @@ async function QueueData({ searchParams }: { searchParams: Search }) {
   }
 
   const person = { select: { id: true, fullName: true } } as const;
-  const [roster, tickets] = await Promise.all([
+  const today = vnDate();
+  const [roster, booked, tickets] = await Promise.all([
     getRoster(branch.id),
-    prisma.queueTicket.findMany({ where: { branchId: branch.id, businessDate: toDb(vnDate()) }, orderBy: { number: "asc" }, include: { wantedStaff: person, staff: person } }),
+    getAppointments(user, branch.id, today).then((rows) => rows.filter((a) => a.status === "BOOKED")),
+    prisma.queueTicket.findMany({ where: { branchId: branch.id, businessDate: toDb(today) }, orderBy: { number: "asc" }, include: { wantedStaff: person, staff: person, appointment: { select: { time: true } } } }),
   ]);
 
   const desk = runsQueue(user);
@@ -60,6 +64,7 @@ async function QueueData({ searchParams }: { searchParams: Search }) {
         name: t.customerName,
         phoneTail: t.phone?.slice(-4) ?? null,
         note: t.note,
+        bookedAt: t.appointment?.time ?? null,
         wanted: t.wantedStaff && { id: t.wantedStaff.id, name: t.wantedStaff.fullName },
         staff: t.staff && { id: t.staff.id, name: t.staff.fullName },
         minutes: minutesBetween(t.startedAt ?? t.createdAt, now),
@@ -69,6 +74,7 @@ async function QueueData({ searchParams }: { searchParams: Search }) {
   const serving = rowsOf("SERVING");
   const waits = tickets.flatMap((t) => (t.startedAt ? [minutesBetween(t.createdAt, t.startedAt)] : []));
 
+  const canTake = canTakeNumber(user, roster, branch);
   return (
     <QueueView
       key={branch.id}
@@ -76,7 +82,8 @@ async function QueueData({ searchParams }: { searchParams: Search }) {
       branchId={branch.id}
       selfId={user.id}
       desk={desk}
-      canTake={canTakeNumber(user, roster, branch)}
+      canTake={canTake}
+      arrivals={booked.length > 0 && <Arrivals rows={booked} canAct={canTake} href={`/appointments?branch=${branch.id}`} />}
       canBill={user.role !== "STAFF" || (branch.staffCanBill && !desk)}
       waiting={rowsOf("WAITING")}
       serving={serving}
@@ -85,7 +92,7 @@ async function QueueData({ searchParams }: { searchParams: Search }) {
       averageWait={waits.length ? Math.round(waits.reduce((a, b) => a + b, 0) / waits.length) : null}
       workers={roster
         .filter((p) => canServe(p.position))
-        .map((p) => ({ id: p.id, name: p.name, level: p.level, positionLabel: POSITION_LABEL[p.position!], serving: serving.filter((t) => t.staff?.id === p.id).map((t) => t.number) }))}
+        .map((p) => ({ id: p.id, name: p.name, level: p.level, positionLabel: POSITION_LABEL[p.position!], serving: serving.filter((t) => t.staff?.id === p.id).map((t) => t.number), next: booked.find((a) => a.wanted?.id === p.id)?.time ?? null }))}
     />
   );
 }

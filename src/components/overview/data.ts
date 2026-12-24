@@ -2,7 +2,8 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { CurrentUser } from "@/lib/auth";
 import { totalsOf } from "@/app/(dashboard)/reports/data";
-import { fromDb, toDb, vnDate, vnDateTime, vnTime } from "@/lib/dates";
+import { LATE_AFTER, toMinutes } from "@/lib/appointments";
+import { addDays, fromDb, toDb, vnDate, vnDateTime, vnTime } from "@/lib/dates";
 import { planOf, planSelect } from "@/lib/pos-access";
 import { previousRange } from "@/lib/report-range";
 import { getWorkRules } from "@/lib/work-rules";
@@ -20,7 +21,10 @@ export async function getOverview(user: CurrentUser) {
   const range = { from: today, to: today };
   const previous = previousRange(range);
 
-  const [rules, branches, totals, before, bills, open, tickets, users, stocks] = await Promise.all([
+  const span = { gte: toDb(today), lte: toDb(addDays(today, 7)) };
+  const [weekAhead, offAhead] = [{ workDate: span }, { offDate: span }];
+
+  const [rules, branches, totals, before, bills, open, tickets, users, stocks, booked] = await Promise.all([
     getWorkRules(),
     prisma.branch.findMany({ where: isAdmin ? {} : { id: mine }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, isActive: true } }),
     totalsOf({ range, branchId }),
@@ -38,9 +42,31 @@ export async function getOverview(user: CurrentUser) {
       orderBy: { quantity: "asc" },
       select: { id: true, quantity: true, branch: { select: { name: true } }, product: { select: { name: true, lowStockAt: true } } },
     }),
+    // Khách hẹn 7 ngày tới, để nhắc khi thợ lại xin nghỉ đúng hôm đó
+    prisma.appointment.findMany({
+      where: { ...inBranch, status: "BOOKED", date: { gte: toDb(today), lte: toDb(addDays(today, 7)) } },
+      orderBy: [{ date: "asc" }, { time: "asc" }],
+      select: { id: true, branchId: true, date: true, time: true, customerName: true, wantedStaff: { select: { id: true, fullName: true, isActive: true, homeBranchId: true, shifts: { where: weekAhead }, daysOff: { where: offAhead, select: { type: true, note: true, offDate: true } } } } },
+    }),
   ]);
 
   const people = users.map((u) => ({ ...u, plan: planOf(u, rules) }));
+  const nowMinutes = toMinutes(vnTime(now));
+  const appointments = booked.map((a) => {
+    const date = fromDb(a.date);
+    const w = a.wantedStaff;
+    const plan = w && planOf({ ...w, shifts: w.shifts.filter((s) => fromDb(s.workDate) === date), daysOff: w.daysOff.filter((d) => fromDb(d.offDate) === date) }, rules);
+    return {
+      id: a.id,
+      branchId: a.branchId,
+      date,
+      time: a.time,
+      name: a.customerName,
+      late: date === today ? nowMinutes - toMinutes(a.time) : 0,
+      /** Thợ khách chọn không làm ở đó hôm ấy */
+      without: w && !(w.isActive && plan?.kind === "WORK" && plan.branchId === a.branchId) ? w.fullName : null,
+    };
+  });
   const nameOf = (id: string) => branches.find((b) => b.id === id)?.name ?? "chi nhánh khác";
   const waitOf = (id?: string) => {
     const waiting = tickets.filter((t) => t.status === "WAITING" && (!id || t.branchId === id));
@@ -57,6 +83,9 @@ export async function getOverview(user: CurrentUser) {
     revenue: { now: totals.revenue, was: before.revenue },
     bills: { now: totals.bills, was: before.bills },
     queue: waitOf(),
+    bookedToday: appointments.filter((a) => a.date === today).length,
+    lateAppointments: appointments.filter((a) => a.late >= LATE_AFTER),
+    orphaned: appointments.filter((a) => a.without),
     branches: branches
       .map((b) => {
         const sum = bills.find((x) => x.branchId === b.id);

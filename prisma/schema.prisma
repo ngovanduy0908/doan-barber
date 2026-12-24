@@ -94,6 +94,7 @@ model Branch {
   bills          Bill[]
   cashCloses     CashClose[]
   queueTickets   QueueTicket[]
+  appointments   Appointment[]
 }
 
 // ───────────────────────── Nhân sự ─────────────────────────
@@ -120,24 +121,26 @@ model User {
   homeBranchId String?
   homeBranch   Branch? @relation("HomeBranch", fields: [homeBranchId], references: [id])
 
-  shifts         WorkShift[]     @relation("ShiftStaff")
-  createdShifts  WorkShift[]     @relation("ShiftCreatedBy")
-  stockMovements StockMovement[]
-  daysOff        DayOff[]        @relation("DayOffStaff")
-  createdDaysOff DayOff[]        @relation("DayOffCreatedBy")
-  createdBills   Bill[]          @relation("BillCreatedBy")
-  cancelledBills Bill[]          @relation("BillCancelledBy")
-  tips           Bill[]          @relation("BillTipStaff")
-  billWork       BillStaff[]
-  cashCloses     CashClose[]
-  createdTickets QueueTicket[]   @relation("TicketCreatedBy")
-  wantedTickets  QueueTicket[]   @relation("TicketWantedStaff")
-  servedTickets  QueueTicket[]   @relation("TicketStaff")
-  pay            StaffPay?
-  payEntries     PayEntry[]      @relation("PayEntryStaff")
-  createdEntries PayEntry[]      @relation("PayEntryCreatedBy")
-  payrollLocks   PayrollLock[]
-  paySlips       PaySlip[]
+  shifts              WorkShift[]     @relation("ShiftStaff")
+  createdShifts       WorkShift[]     @relation("ShiftCreatedBy")
+  stockMovements      StockMovement[]
+  daysOff             DayOff[]        @relation("DayOffStaff")
+  createdDaysOff      DayOff[]        @relation("DayOffCreatedBy")
+  createdBills        Bill[]          @relation("BillCreatedBy")
+  cancelledBills      Bill[]          @relation("BillCancelledBy")
+  tips                Bill[]          @relation("BillTipStaff")
+  billWork            BillStaff[]
+  cashCloses          CashClose[]
+  createdTickets      QueueTicket[]   @relation("TicketCreatedBy")
+  appointments        Appointment[]   @relation("AppointmentStaff")
+  createdAppointments Appointment[]   @relation("AppointmentCreatedBy")
+  wantedTickets       QueueTicket[]   @relation("TicketWantedStaff")
+  servedTickets       QueueTicket[]   @relation("TicketStaff")
+  pay                 StaffPay?
+  payEntries          PayEntry[]      @relation("PayEntryStaff")
+  createdEntries      PayEntry[]      @relation("PayEntryCreatedBy")
+  payrollLocks        PayrollLock[]
+  paySlips            PaySlip[]
 
   lastLoginAt      DateTime?
   // Chống dò mật khẩu: sai 5 lần liên tiếp thì khóa đăng nhập 15 phút
@@ -236,6 +239,7 @@ model Service {
   branchPrices ServiceBranchPrice[]
   levelExtras  ServiceLevelExtra[]
   billLines    BillLine[]
+  appointments Appointment[]
 }
 
 // Tiền cộng thêm khi khách CHỌN thợ chính bậc cao (bậc 1 = giá thường, không có dòng).
@@ -520,12 +524,48 @@ model QueueTicket {
   startedAt     DateTime?
   billId        String?      @unique
   bill          Bill?        @relation(fields: [billId], references: [id])
+  appointment   Appointment?
   createdAt     DateTime     @default(now())
   createdById   String
   createdBy     User         @relation("TicketCreatedBy", fields: [createdById], references: [id])
   updatedAt     DateTime     @updatedAt
 
   @@unique([branchId, businessDate, number])
+}
+
+enum AppointmentStatus {
+  BOOKED // Đã hẹn, chưa tới
+  ARRIVED // Đã tới, đã có số thứ tự
+  NO_SHOW // Không tới
+  CANCELLED // Khách báo hủy
+}
+
+// Lịch hẹn: khách gọi, nhắn đặt trước. Khách tới thì sinh ra một QueueTicket
+model Appointment {
+  id            String            @id @default(cuid())
+  branchId      String
+  branch        Branch            @relation(fields: [branchId], references: [id])
+  date          DateTime          @db.Date
+  time          String // "HH:mm"
+  minutes       Int // thời gian làm dự kiến
+  status        AppointmentStatus @default(BOOKED)
+  customerName  String
+  phone         String?
+  // Khách chọn đích danh thợ; trống = ai cũng được
+  wantedStaffId String?
+  wantedStaff   User?             @relation("AppointmentStaff", fields: [wantedStaffId], references: [id])
+  services      Service[]
+  note          String?
+  ticketId      String?           @unique
+  ticket        QueueTicket?      @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  createdById   String
+  createdBy     User              @relation("AppointmentCreatedBy", fields: [createdById], references: [id])
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([branchId, date])
+  @@index([wantedStaffId, date])
+  @@index([phone])
 }
 
 // ───────────────────────── Bảng lương ─────────────────────────

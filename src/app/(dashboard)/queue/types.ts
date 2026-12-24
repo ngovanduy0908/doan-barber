@@ -8,6 +8,8 @@ export type QueueRow = {
   note: string | null;
   wanted: QueueStaff | null;
   staff: QueueStaff | null;
+  /** Giờ khách đã hẹn, nếu có đặt trước */
+  bookedAt: string | null;
   /** Số phút đã chờ (chưa làm) hoặc đã làm (đang làm) */
   minutes: number;
   startTime: string | null;
@@ -15,4 +17,4 @@ export type QueueRow = {
   mine: boolean;
 };
 /** Thợ có ca hôm nay và các số đang làm */
-export type QueueWorker = QueueStaff & { level: number | null; positionLabel: string; serving: number[] };
+export type QueueWorker = QueueStaff & { level: number | null; positionLabel: string; serving: number[]; /** Khách hẹn thợ này sắp tới, vd "14:00" */ next: string | null };

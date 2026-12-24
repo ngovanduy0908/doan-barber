@@ -34,7 +34,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Vận hành",
     items: [
       { title: "Tổng quan", href: "/", icon: LayoutDashboard },
-      { title: "Lịch hẹn", href: "/appointments", icon: CalendarClock, soon: true },
+      { title: "Lịch hẹn", href: "/appointments", icon: CalendarClock },
       { title: "Hàng chờ", href: "/queue", icon: UsersRound },
       { title: "Thu ngân", href: "/pos", icon: Receipt },
       { title: "Khách hàng", href: "/customers", icon: UserRound, roles: ["ADMIN", "MANAGER", "CASHIER"] },

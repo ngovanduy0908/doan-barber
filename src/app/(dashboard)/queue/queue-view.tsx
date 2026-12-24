@@ -33,11 +33,13 @@ type Props = {
   doneCount: number;
   averageWait: number | null;
   workers: QueueWorker[];
+  /** Khách hẹn hôm nay chưa tới */
+  arrivals: React.ReactNode;
 };
 
 const REFRESH_MS = 15_000;
 
-export function QueueView({ branches, branchId, selfId, desk, canTake, canBill, waiting, serving, left, doneCount, averageWait, workers }: Props) {
+export function QueueView({ branches, branchId, selfId, desk, canTake, canBill, waiting, serving, left, doneCount, averageWait, workers, arrivals }: Props) {
   const router = useRouter();
   const [taking, setTaking] = useState(false);
   const [starting, setStarting] = useState<QueueRow | null>(null);
@@ -103,6 +105,8 @@ export function QueueView({ branches, branchId, selfId, desk, canTake, canBill, 
       </div>
 
       <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
+
+      {arrivals}
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Column title="Đang chờ" count={waiting.length} empty={canTake ? "Chưa có khách chờ. Khách vào thì bấm Lấy số." : "Chưa có khách chờ."}>
@@ -181,7 +185,10 @@ export function QueueView({ branches, branchId, selfId, desk, canTake, canBill, 
               <li key={w.id} className="flex items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2.5">
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{w.name}</span>
-                  <span className="block text-xs text-muted-foreground">{w.positionLabel}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {w.positionLabel}
+                    {w.next && `, có hẹn ${w.next}`}
+                  </span>
                 </span>
                 <WorkerState worker={w} />
               </li>
@@ -244,6 +251,7 @@ export function QueueView({ branches, branchId, selfId, desk, canTake, canBill, 
                         {w.id === selfId && " (bạn)"}
                       </span>
                       {starting.wanted?.id === w.id && <span className="block text-xs">Khách chọn thợ này</span>}
+                      {w.next && <span className="block text-xs text-muted-foreground">Có khách hẹn lúc {w.next}</span>}
                     </span>
                     <WorkerState worker={w} />
                   </button>
@@ -300,7 +308,10 @@ function Row({ ticket: t, detail, time, late, children }: { ticket: QueueRow; de
               {t.name ?? "Khách"}
               {t.phoneTail && <span className="font-normal text-muted-foreground"> · …{t.phoneTail}</span>}
             </p>
-            <p className="text-sm text-muted-foreground">{detail}</p>
+            <p className="text-sm text-muted-foreground">
+              {t.bookedAt && <b className="font-medium text-foreground">Hẹn {t.bookedAt}. </b>}
+              {detail}
+            </p>
             {t.note && <p className="text-sm break-words">{t.note}</p>}
           </div>
           <span className={cn("shrink-0 text-sm tabular-nums", late ? "font-medium text-red-700" : "text-muted-foreground")}>{time}</span>

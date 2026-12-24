@@ -8,6 +8,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { toDb, vnDate } from "@/lib/dates";
 import { normalizePhone } from "@/lib/phone";
 import { getQueueAccess, getRoster } from "@/lib/pos-access";
+import { issueNumber } from "@/lib/issue-number";
 import { canServe, canTakeNumber, runsQueue } from "@/lib/queue";
 import { fieldErrorsOf, FORM_ERROR, type ActionResult } from "@/lib/validation";
 
@@ -37,26 +38,9 @@ export async function takeNumber(input: TakeInput): Promise<TakeResult> {
     return { ok: false, error: FORM_ERROR, fieldErrors: { wantedStaffId: "Thợ này hôm nay không có ca ở đây" } };
   }
 
-  const day = { branchId: d.branchId, businessDate: toDb(vnDate()) };
   const result = await prisma.$transaction(async (tx) => {
-    // Hai người bấm cùng lúc thì xếp hàng, số không trùng
-    await tx.$queryRaw`SELECT "id" FROM "Branch" WHERE "id" = ${d.branchId} FOR UPDATE`;
     const known = phone && !d.name ? await tx.customer.findUnique({ where: { phone }, select: { fullName: true } }) : null;
-    const last = await tx.queueTicket.aggregate({ where: day, _max: { number: true } });
-    const ahead = await tx.queueTicket.count({ where: { ...day, status: "WAITING" } });
-    const { id, number } = await tx.queueTicket.create({
-      data: {
-        ...day,
-        number: (last._max.number ?? 0) + 1,
-        customerName: d.name || known?.fullName || null,
-        phone,
-        wantedStaffId: d.wantedStaffId,
-        note: d.note || null,
-        createdById: user.id,
-      },
-      select: { id: true, number: true },
-    });
-    return { id, number, ahead };
+    return issueNumber(tx, d.branchId, { customerName: d.name || known?.fullName || null, phone, wantedStaffId: d.wantedStaffId, note: d.note || null, createdById: user.id });
   });
   revalidatePath("/queue");
   return { ok: true, ...result };

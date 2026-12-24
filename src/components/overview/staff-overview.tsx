@@ -19,13 +19,14 @@ export async function StaffOverview({ user }: { user: CurrentUser }) {
     prisma.service.findMany({ where: { isActive: true }, orderBy: [{ category: "asc" }, { createdAt: "asc" }] }),
   ]);
   const plan = planOf(row, rules);
-  const [branch, tickets] =
+  const [branch, tickets, booked] =
     plan?.kind === "WORK"
       ? await Promise.all([
           prisma.branch.findUnique({ where: { id: plan.branchId }, select: { name: true } }),
           prisma.queueTicket.findMany({ where: { branchId: plan.branchId, businessDate: toDb(today), status: { in: ["WAITING", "SERVING"] } }, select: { status: true, wantedStaffId: true, staffId: true } }),
+          prisma.appointment.findMany({ where: { branchId: plan.branchId, date: toDb(today), status: "BOOKED", ...(!runsQueue(user) && { wantedStaffId: user.id }) }, orderBy: { time: "asc" }, select: { time: true } }),
         ])
-      : [null, []];
+      : [null, [], []];
   const all = runsQueue(user);
   const waiting = tickets.filter((t) => t.status === "WAITING" && (all || !t.wantedStaffId || t.wantedStaffId === user.id)).length;
   const serving = tickets.filter((t) => t.status === "SERVING" && (all || t.staffId === user.id)).length;
@@ -44,6 +45,15 @@ export async function StaffOverview({ user }: { user: CurrentUser }) {
             <span>
               <span className="block font-medium">{waiting ? `${waiting} khách đang chờ${all ? "" : " bạn nhận được"}` : "Chưa có khách chờ"}</span>
               <span className="block text-sm text-muted-foreground">{serving ? `${all ? "Đang làm" : "Bạn đang làm"} ${serving} khách` : "Mở hàng chờ"}</span>
+            </span>
+            <ChevronRight className="size-4 text-muted-foreground" />
+          </Link>
+        )}
+        {plan?.kind === "WORK" && (
+          <Link href="/appointments" className="flex items-center justify-between gap-3 border-t px-4 py-3 hover:bg-muted/50">
+            <span>
+              <span className="block font-medium">{booked.length ? `${booked.length} khách hẹn${all ? "" : " bạn"} hôm nay` : `Hôm nay chưa có khách hẹn${all ? "" : " bạn"}`}</span>
+              <span className="block text-sm text-muted-foreground">{booked.length ? booked.slice(0, 6).map((a) => a.time).join(", ") : "Mở lịch hẹn"}</span>
             </span>
             <ChevronRight className="size-4 text-muted-foreground" />
           </Link>

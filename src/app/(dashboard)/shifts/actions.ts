@@ -180,6 +180,12 @@ async function warningsFor(
     });
     if (empty.length) out.push(`Chi nhánh sẽ không còn thợ chính nào ngày ${list(empty)}.`);
   }
+  const booked = await prisma.appointment.findMany({
+    where: { wantedStaffId: userId, status: "BOOKED", date: range, ...(d.mode === "WORK" && { branchId: { not: d.branchId } }) },
+    select: { date: true },
+  });
+  const bookedDays = upcoming.filter((x) => booked.some((b) => fromDb(b.date) === x));
+  if (bookedDays.length) out.push(`Đã có khách hẹn đúng người này ngày ${list(bookedDays)}. Nhớ đổi thợ ở trang Lịch hẹn hoặc gọi lại cho khách.`);
   if (d.mode === "WORK") return out;
 
   const crowded = upcoming.filter((x) => staff.filter((s) => s.daysOff.some((o) => fromDb(o.offDate) === x)).length + 1 > rules.maxOffPerBranch);

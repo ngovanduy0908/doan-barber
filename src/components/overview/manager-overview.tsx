@@ -25,6 +25,8 @@ export async function ManagerOverview({ user }: { user: CurrentUser }) {
       ? [{ key: `today-${b.id}`, href: `/pos/close?branch=${b.id}`, title: `${shortBranch(b.name)} chưa chốt ca hôm nay`, detail: `Đã hết giờ làm, còn ${b.todayOpen} phiếu chưa chốt` }]
       : []),
     ...(b.longest >= LONG_WAIT ? [{ key: `wait-${b.id}`, href: `/queue?branch=${b.id}`, title: `Khách chờ lâu ở ${shortBranch(b.name)}`, detail: `Lâu nhất đã ${b.longest} phút, đang có ${b.waiting} khách chờ` }] : []),
+    ...o.orphaned.filter((a) => a.branchId === b.id).map((a) => ({ key: `off-${a.id}`, href: `/appointments?branch=${b.id}&date=${a.date}`, title: `${a.name} hẹn ${a.without} nhưng thợ không có ca`, detail: `${a.time} ngày ${dayMonth(a.date)} ở ${shortBranch(b.name)}. Đổi thợ hoặc gọi lại cho khách` })),
+    ...o.lateAppointments.filter((a) => a.branchId === b.id).map((a) => ({ key: `late-${a.id}`, href: `/appointments?branch=${b.id}`, title: `${a.name} trễ hẹn ${a.late} phút`, detail: `Hẹn ${a.time} ở ${shortBranch(b.name)}` })),
   ]);
 
   const tiles = [
@@ -51,6 +53,10 @@ export async function ManagerOverview({ user }: { user: CurrentUser }) {
           <Link href={`/reports?from=${o.today}&to=${o.today}`} className="font-medium text-foreground underline underline-offset-4">
             Xem báo cáo hôm nay
           </Link>
+          {" · "}
+          <Link href="/appointments" className="font-medium text-foreground underline underline-offset-4">
+            {o.bookedToday ? `Còn ${o.bookedToday} khách hẹn hôm nay` : "Xem lịch hẹn"}
+          </Link>
         </p>
       </section>
 
@@ -58,7 +64,7 @@ export async function ManagerOverview({ user }: { user: CurrentUser }) {
         <h2 className="border-b px-4 py-3 font-semibold">Cần xử lý</h2>
         {todo.length === 0 ? (
           <p className="flex items-center gap-2 px-4 py-3 text-muted-foreground">
-            <CheckCircle2 className="size-4 text-emerald-700" /> Không có khách chờ lâu, không sót ca chưa chốt.
+            <CheckCircle2 className="size-4 text-emerald-700" /> Không có khách chờ lâu, không trễ hẹn, không sót ca chưa chốt.
           </p>
         ) : (
           <ul className="divide-y">

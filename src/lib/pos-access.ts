@@ -7,7 +7,7 @@ import { dayPlan } from "@/lib/schedule";
 import { getWorkRules } from "@/lib/work-rules";
 import type { Position, Role } from "@/generated/prisma/enums";
 
-export type RosterPerson = { id: string; name: string; role: Role; position: Position | null; level: number | null };
+export type RosterPerson = { id: string; name: string; role: Role; position: Position | null; level: number | null; start: string; end: string };
 
 export const planSelect = (date: string) => ({
   shifts: { where: { workDate: toDb(date) }, select: { branchId: true, startAt: true, endAt: true, note: true } },
@@ -25,20 +25,19 @@ export function planOf(u: PlanRow, rules: Awaited<ReturnType<typeof getWorkRules
   return dayPlan(u.homeBranchId, rules, u.daysOff[0], s && { branchId: s.branchId, start: vnTime(s.startAt), end: vnTime(s.endAt), note: s.note });
 }
 
-/** Người đang có ca hôm nay ở chi nhánh */
-export async function getRoster(branchId: string): Promise<RosterPerson[]> {
-  const today = vnDate();
+/** Người có ca ở chi nhánh, mặc định là hôm nay */
+export async function getRoster(branchId: string, date = vnDate()): Promise<RosterPerson[]> {
   const [rules, users] = await Promise.all([
     getWorkRules(),
     prisma.user.findMany({
-      where: { isActive: true, role: { not: "ADMIN" }, OR: [{ homeBranchId: branchId }, { shifts: { some: { branchId, workDate: toDb(today) } } }] },
+      where: { isActive: true, role: { not: "ADMIN" }, OR: [{ homeBranchId: branchId }, { shifts: { some: { branchId, workDate: toDb(date) } } }] },
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-      select: { id: true, fullName: true, role: true, position: true, level: true, homeBranchId: true, ...planSelect(today) },
+      select: { id: true, fullName: true, role: true, position: true, level: true, homeBranchId: true, ...planSelect(date) },
     }),
   ]);
   return users.flatMap((u) => {
     const plan = planOf(u, rules);
-    return plan?.kind === "WORK" && plan.branchId === branchId ? [{ id: u.id, name: u.fullName, role: u.role, position: u.position, level: u.level }] : [];
+    return plan?.kind === "WORK" && plan.branchId === branchId ? [{ id: u.id, name: u.fullName, role: u.role, position: u.position, level: u.level, start: plan.start, end: plan.end }] : [];
   });
 }
 
