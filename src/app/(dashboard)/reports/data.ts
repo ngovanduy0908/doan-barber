@@ -16,7 +16,7 @@ const hasService = sql`EXISTS (SELECT 1 FROM "BillLine" x WHERE x."billId" = b."
 // Giờ trong database là UTC
 const vnHour = (column: Prisma.Sql) => sql`EXTRACT(HOUR FROM ${column} + INTERVAL '7 hours')::int`;
 
-async function totalsOf(scope: Scope, before?: Date) {
+export async function totalsOf(scope: Scope, before?: Date) {
   const [row] = await prisma.$queryRaw<{ bills: number; revenue: number; cash: number; tip: number; discount: number; discounted: number }[]>`
     SELECT COUNT(*)::int AS "bills",
            COALESCE(SUM(b."total"), 0)::float8 AS "revenue",

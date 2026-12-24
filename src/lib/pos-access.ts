@@ -9,7 +9,7 @@ import type { Position, Role } from "@/generated/prisma/enums";
 
 export type RosterPerson = { id: string; name: string; role: Role; position: Position | null; level: number | null };
 
-const planSelect = (date: string) => ({
+export const planSelect = (date: string) => ({
   shifts: { where: { workDate: toDb(date) }, select: { branchId: true, startAt: true, endAt: true, note: true } },
   daysOff: { where: { offDate: toDb(date) }, select: { type: true, note: true } },
 });
@@ -18,7 +18,8 @@ type PlanRow = {
   shifts: { branchId: string; startAt: Date; endAt: Date; note: string | null }[];
   daysOff: Parameters<typeof dayPlan>[2][];
 };
-function planOf(u: PlanRow, rules: Awaited<ReturnType<typeof getWorkRules>>) {
+/** Lịch của một người vào ngày đã chọn ở planSelect */
+export function planOf(u: PlanRow, rules: Awaited<ReturnType<typeof getWorkRules>>) {
   if (!u.homeBranchId) return null;
   const s = u.shifts[0];
   return dayPlan(u.homeBranchId, rules, u.daysOff[0], s && { branchId: s.branchId, start: vnTime(s.startAt), end: vnTime(s.endAt), note: s.note });

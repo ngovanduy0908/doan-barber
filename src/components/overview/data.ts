@@ -1,0 +1,81 @@
+import "server-only";
+import { prisma } from "@/lib/prisma";
+import type { CurrentUser } from "@/lib/auth";
+import { totalsOf } from "@/app/(dashboard)/reports/data";
+import { fromDb, toDb, vnDate, vnDateTime, vnTime } from "@/lib/dates";
+import { planOf, planSelect } from "@/lib/pos-access";
+import { previousRange } from "@/lib/report-range";
+import { getWorkRules } from "@/lib/work-rules";
+
+export const LONG_WAIT = 30; // phút
+
+/** Số liệu hôm nay. Quản lý chỉ thấy chi nhánh mình */
+export async function getOverview(user: CurrentUser) {
+  const now = new Date();
+  const today = vnDate(now);
+  const isAdmin = user.role === "ADMIN";
+  const mine = user.homeBranchId ?? "__none__";
+  const inBranch = isAdmin ? {} : { branchId: mine };
+  const branchId = isAdmin ? null : mine;
+  const range = { from: today, to: today };
+  const previous = previousRange(range);
+
+  const [rules, branches, totals, before, bills, open, tickets, users, stocks] = await Promise.all([
+    getWorkRules(),
+    prisma.branch.findMany({ where: isAdmin ? {} : { id: mine }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, isActive: true } }),
+    totalsOf({ range, branchId }),
+    totalsOf({ range: previous, branchId }, vnDateTime(previous.to, vnTime(now))),
+    prisma.bill.groupBy({ by: ["branchId"], where: { ...inBranch, businessDate: toDb(today), status: "PAID" }, _count: true, _sum: { total: true } }),
+    prisma.bill.groupBy({ by: ["branchId", "businessDate"], where: { ...inBranch, status: "PAID", cashCloseId: null }, orderBy: { businessDate: "asc" }, _count: true }),
+    prisma.queueTicket.findMany({ where: { ...inBranch, businessDate: toDb(today), status: { in: ["WAITING", "SERVING"] } }, select: { branchId: true, status: true, createdAt: true } }),
+    prisma.user.findMany({
+      where: { isActive: true, role: { not: "ADMIN" }, ...(!isAdmin && { OR: [{ homeBranchId: mine }, { shifts: { some: { branchId: mine, workDate: toDb(today) } } }] }) },
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+      select: { id: true, fullName: true, position: true, homeBranchId: true, ...planSelect(today) },
+    }),
+    prisma.productStock.findMany({
+      where: { ...inBranch, branch: { isActive: true }, product: { isActive: true } },
+      orderBy: { quantity: "asc" },
+      select: { id: true, quantity: true, branch: { select: { name: true } }, product: { select: { name: true, lowStockAt: true } } },
+    }),
+  ]);
+
+  const people = users.map((u) => ({ ...u, plan: planOf(u, rules) }));
+  const nameOf = (id: string) => branches.find((b) => b.id === id)?.name ?? "chi nhánh khác";
+  const waitOf = (id?: string) => {
+    const waiting = tickets.filter((t) => t.status === "WAITING" && (!id || t.branchId === id));
+    return {
+      waiting: waiting.length,
+      longest: Math.max(0, ...waiting.map((t) => Math.floor((now.getTime() - t.createdAt.getTime()) / 60_000))),
+      serving: tickets.filter((t) => t.status === "SERVING" && (!id || t.branchId === id)).length,
+    };
+  };
+
+  return {
+    today,
+    closed: vnTime(now) >= rules.workEnd,
+    revenue: { now: totals.revenue, was: before.revenue },
+    bills: { now: totals.bills, was: before.bills },
+    queue: waitOf(),
+    branches: branches
+      .map((b) => {
+        const sum = bills.find((x) => x.branchId === b.id);
+        const unclosed = open.filter((x) => x.branchId === b.id).map((x) => ({ date: fromDb(x.businessDate), bills: x._count }));
+        return {
+          ...b,
+          revenue: sum?._sum.total ?? 0,
+          bills: sum?._count ?? 0,
+          ...waitOf(b.id),
+          working: people.filter((p) => p.plan?.kind === "WORK" && p.plan.branchId === b.id).length,
+          /** Phiếu chưa chốt ca: của những ngày trước, và của hôm nay */
+          oldOpen: unclosed.filter((x) => x.date < today),
+          todayOpen: unclosed.find((x) => x.date === today)?.bills ?? 0,
+        };
+      })
+      // Chi nhánh tạm đóng chỉ hiện khi còn việc dở
+      .filter((b) => b.isActive || b.bills > 0 || b.oldOpen.length > 0),
+    off: people.flatMap((p) => (p.plan?.kind === "OFF" ? [{ id: p.id, name: p.fullName, position: p.position, branch: nameOf(p.homeBranchId!), type: p.plan.type }] : [])),
+    moved: people.flatMap((p) => (p.plan?.kind === "WORK" && p.plan.branchId !== p.homeBranchId ? [{ id: p.id, name: p.fullName, to: nameOf(p.plan.branchId) }] : [])),
+    lowStock: stocks.filter((s) => s.quantity <= s.product.lowStockAt).map((s) => ({ id: s.id, name: s.product.name, branch: s.branch.name, quantity: s.quantity })),
+  };
+}

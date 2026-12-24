@@ -9,18 +9,21 @@ import { ProductsView } from "./products-view";
 
 export const metadata: Metadata = { title: "Sản phẩm & kho – Đoàn Barber" };
 
-export default function ProductsPage() {
+type Search = Promise<Record<string, string | string[] | undefined>>;
+
+export default function ProductsPage({ searchParams }: { searchParams: Search }) {
   return (
     <Suspense fallback={<ListPageSkeleton />}>
-      <ProductsData />
+      <ProductsData searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function ProductsData() {
+async function ProductsData({ searchParams }: { searchParams: Search }) {
   await connection();
   const viewer = await requireRole(CATALOG_VIEW_ROLES);
   const canEdit = canEditCatalog(viewer);
+  const lowOnly = (await searchParams).status === "low"; // mở từ trang Tổng quan
   // Quản lý chỉ thấy giá và kho của chi nhánh mình
   const branchScope = canEdit ? {} : { id: viewer.homeBranchId ?? "__none__" };
 
@@ -44,5 +47,5 @@ async function ProductsData() {
     prisma.branch.findMany({ where: { ...branchScope, isActive: true }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
   ]);
 
-  return <ProductsView products={products.map((p) => ({ ...p, costPrice: p.costPrice ?? null }))} branches={branches} canEdit={canEdit} />;
+  return <ProductsView key={String(lowOnly)} lowOnly={lowOnly} products={products.map((p) => ({ ...p, costPrice: p.costPrice ?? null }))} branches={branches} canEdit={canEdit} />;
 }

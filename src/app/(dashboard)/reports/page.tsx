@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { Change } from "@/components/dashboard/change";
 import { ListPageSkeleton } from "@/components/dashboard/list-page-skeleton";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -89,18 +89,6 @@ function Summary({ report: r }: { report: Report }) {
         {r.sameHour && ", tính tới cùng giờ này"}. Doanh thu đã trừ giảm giá, không gồm tip.
       </p>
     </section>
-  );
-}
-
-function Change({ now, was }: { now: number; was: number }) {
-  if (!was) return <>Kỳ trước chưa có phiếu</>;
-  const percent = Math.round(((now - was) / was) * 100);
-  if (!percent) return <>Bằng kỳ trước</>;
-  const Icon = percent > 0 ? ArrowUp : ArrowDown;
-  return (
-    <span className={percent > 0 ? "text-emerald-700" : "text-red-700"}>
-      <Icon className="mb-0.5 inline size-3.5" aria-hidden /> {percent > 0 ? "Tăng" : "Giảm"} {count(Math.abs(percent))}%
-    </span>
   );
 }
 

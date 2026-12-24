@@ -38,10 +38,10 @@ function stockOf(p: ProductRow, branch: string): { total: number; state: StockSt
   return { total: rows.reduce((n, s) => n + s.quantity, 0), state: rows.some((s) => s.quantity <= p.lowStockAt) ? "low" : "ok" };
 }
 
-export function ProductsView({ products, branches, canEdit }: { products: ProductRow[]; branches: BranchOption[]; canEdit: boolean }) {
+export function ProductsView({ products, branches, canEdit, lowOnly }: { products: ProductRow[]; branches: BranchOption[]; canEdit: boolean; lowOnly: boolean }) {
   const [q, setQ] = useState("");
   const [category, setCategory] = useState(ALL);
-  const [status, setStatus] = useState(ALL); // all | low | none | stopped
+  const [status, setStatus] = useState(lowOnly ? "low" : ALL); // all | low | none | stopped
   const [branch, setBranch] = useState(canEdit ? ALL : (branches[0]?.id ?? ALL));
   const [panel, setPanel] = useState<Panel>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
