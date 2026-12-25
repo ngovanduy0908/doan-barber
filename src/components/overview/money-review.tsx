@@ -34,7 +34,7 @@ export async function MoneyReview({ user }: { user: CurrentUser }) {
       </div>
       {fresh.length === 0 ? (
         <p className="flex items-center gap-2 px-4 py-3 text-muted-foreground">
-          <CheckCircle2 className="size-4 shrink-0 text-emerald-700" /> Không có phiếu hủy, giảm giá nhiều hay lệch tiền nào mới.
+          <CheckCircle2 className="size-4 shrink-0 text-emerald-700" /> Không có phiếu hủy, giảm giá nhiều, lệch tiền hay khoản chi nào mới.
         </p>
       ) : (
         <ul className="divide-y">

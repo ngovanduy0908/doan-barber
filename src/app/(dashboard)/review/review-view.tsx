@@ -19,6 +19,7 @@ const KINDS = [
   { value: "CANCEL", label: "Phiếu bị hủy" },
   { value: "DISCOUNT", label: "Giảm giá nhiều" },
   { value: "GAP", label: "Chốt ca lệch tiền" },
+  { value: "EXPENSE", label: "Chi tiền từ quầy" },
 ];
 
 type Props = {
@@ -28,7 +29,7 @@ type Props = {
   isCurrent: boolean;
   branches: { id: string; name: string }[];
 };
-type Person = { id: string; name: string; cancels: number; cancelled: number; discounts: number; discounted: number; short: number; over: number };
+type Person = { id: string; name: string; cancels: number; cancelled: number; discounts: number; discounted: number; short: number; over: number; expense: number };
 
 export function ReviewView({ items, discounts, month, isCurrent, branches }: Props) {
   const [branch, setBranch] = useState(ALL);
@@ -39,7 +40,7 @@ export function ReviewView({ items, discounts, month, isCurrent, branches }: Pro
 
   const people = new Map<string, Person>();
   const of = (id: string, name: string) => {
-    const p = people.get(id) ?? { id, name, cancels: 0, cancelled: 0, discounts: 0, discounted: 0, short: 0, over: 0 };
+    const p = people.get(id) ?? { id, name, cancels: 0, cancelled: 0, discounts: 0, discounted: 0, short: 0, over: 0, expense: 0 };
     people.set(id, p);
     return p;
   };
@@ -53,14 +54,14 @@ export function ReviewView({ items, discounts, month, isCurrent, branches }: Pro
       const p = of(i.whoId, i.who);
       if (i.amount < 0) p.short -= i.amount;
       else p.over += i.amount;
-    }
+    } else if (i.kind === "EXPENSE") of(i.whoId, i.who).expense += i.amount;
   }
   for (const d of discounts.filter(here)) {
     const p = of(d.whoId, d.who);
     p.discounts++;
     p.discounted += d.amount;
   }
-  const weight = (p: Person) => p.cancelled + p.discounted + p.short;
+  const weight = (p: Person) => p.cancelled + p.discounted + p.short + p.expense;
   const rows = [...people.values()].sort((a, b) => weight(b) - weight(a));
 
   return (
@@ -69,7 +70,7 @@ export function ReviewView({ items, discounts, month, isCurrent, branches }: Pro
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Cần xem lại</h1>
           <p className="text-muted-foreground">
-            Phiếu bị hủy, giảm giá từ {BIG_DISCOUNT.percent}% hoặc {vnd.format(BIG_DISCOUNT.amount)}, và ca chốt lệch tiền. Chỉ Admin thấy trang này.
+            Phiếu bị hủy, giảm giá từ {BIG_DISCOUNT.percent}% hoặc {vnd.format(BIG_DISCOUNT.amount)}, ca chốt lệch tiền và tiền chi từ quầy. Chỉ Admin thấy trang này.
           </p>
         </div>
         <div className="flex w-full items-center gap-1 sm:w-auto">
@@ -118,11 +119,12 @@ export function ReviewView({ items, discounts, month, isCurrent, branches }: Pro
           </div>
           <ul className="divide-y">
             {rows.map((p) => (
-              <li key={p.id} className="grid gap-x-4 px-4 py-3 tabular-nums md:grid-cols-[minmax(0,1fr)_14rem_14rem_12rem]">
+              <li key={p.id} className="grid gap-x-4 px-4 py-3 tabular-nums lg:grid-cols-[minmax(0,1fr)_repeat(4,minmax(0,1fr))]">
                 <span className="truncate font-medium">{p.name}</span>
                 <span className="text-sm">Hủy {p.cancels} phiếu{p.cancels > 0 && `, ${vnd.format(p.cancelled)}`}</span>
                 <span className="text-sm">Giảm giá {p.discounts} lần{p.discounts > 0 && `, ${vnd.format(p.discounted)}`}</span>
                 <span className="text-sm">{[p.short && `Quầy thiếu ${vnd.format(p.short)}`, p.over && `thừa ${vnd.format(p.over)}`].filter(Boolean).join(", ") || "Quầy không lệch"}</span>
+                <span className="text-sm">{p.expense ? `Chi từ quầy ${vnd.format(p.expense)}` : "Không chi từ quầy"}</span>
               </li>
             ))}
           </ul>

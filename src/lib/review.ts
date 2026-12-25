@@ -1,5 +1,5 @@
 import "server-only";
-// Việc về tiền Admin nên xem lại: phiếu bị hủy, giảm giá nhiều, chốt ca lệch tiền
+// Việc về tiền Admin nên xem lại: phiếu bị hủy, giảm giá nhiều, chốt ca lệch tiền, tiền chi từ quầy
 import { prisma } from "@/lib/prisma";
 import { billCode, PAYMENT_LABEL } from "@/lib/billing";
 import { fromDb } from "@/lib/dates";
@@ -18,7 +18,7 @@ export async function getReview(viewerId: string, seenAt: Date | null, at: { gt?
       include: { branch, createdBy: name, cancelledBy: name, reopenedTicket: { select: { bill: { select: { status: true, total: true } } } } },
     }),
     prisma.bill.findMany({ where: { status: "PAID", discount: { gt: 0 }, createdAt: at }, include: { branch, createdBy: name } }),
-    prisma.cashClose.findMany({ where: { closedAt: at, NOT: { countedCash: { equals: prisma.cashClose.fields.expectedCash } } }, include: { branch, closedBy: name } }),
+    prisma.cashClose.findMany({ where: { closedAt: at, OR: [{ expense: { gt: 0 } }, { NOT: { countedCash: { equals: prisma.cashClose.fields.expectedCash } } }] }, include: { branch, closedBy: name } }),
   ]);
   const base = (when: Date, who: { id: string; fullName: string }, b: { id: string; name: string }) => ({
     at: when.toISOString(),
@@ -68,7 +68,7 @@ export async function getReview(viewerId: string, seenAt: Date | null, at: { gt?
           href: `/pos/bills?date=${date}&branch=${b.branchId}`,
         };
       }),
-    ...closes.map((c): ReviewItem => {
+    ...closes.filter((c) => c.countedCash !== c.expectedCash).map((c): ReviewItem => {
       const diff = c.countedCash - c.expectedCash;
       return {
         ...base(c.closedAt, c.closedBy, c.branch),
@@ -82,6 +82,19 @@ export async function getReview(viewerId: string, seenAt: Date | null, at: { gt?
         href: `/pos/close?branch=${c.branchId}`,
       };
     }),
+    ...closes
+      .filter((c) => c.expense > 0)
+      .map((c): ReviewItem => ({
+        ...base(c.closedAt, c.closedBy, c.branch),
+        id: `${c.id}-expense`,
+        kind: "EXPENSE",
+        title: "Chi tiền từ quầy",
+        amount: c.expense,
+        reason: c.note,
+        detail: `Lấy ra lúc chốt ca, tiền mặt thu từ phiếu là ${vnd.format(c.cashIn)}`,
+        flag: null,
+        href: `/pos/close?branch=${c.branchId}`,
+      })),
   ].sort((a, b) => b.at.localeCompare(a.at));
 
   return {
