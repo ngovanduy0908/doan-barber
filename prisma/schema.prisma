@@ -148,6 +148,8 @@ model User {
   // Chống dò mật khẩu: sai 5 lần liên tiếp thì khóa đăng nhập 15 phút
   failedLoginCount Int       @default(0)
   loginLockedUntil DateTime?
+  // Admin đã xem các cảnh báo về tiền tới lúc này
+  reviewedAt       DateTime?
   // Tăng lên khi đặt lại / đổi mật khẩu hoặc khóa tài khoản -> mọi phiên đăng nhập cũ hết hiệu lực
   sessionVersion   Int       @default(0)
 
@@ -426,16 +428,19 @@ model Bill {
   tipUser        User?         @relation("BillTipStaff", fields: [tipUserId], references: [id])
 
   // Giờ bắt đầu làm: từ ShopSetting.afterHoursFrom trở đi thì dịch vụ hưởng mức ngoài giờ
-  startedAt     DateTime
-  afterHours    Boolean   @default(false)
-  note          String?
-  createdAt     DateTime  @default(now())
-  createdById   String
-  createdBy     User      @relation("BillCreatedBy", fields: [createdById], references: [id])
-  cancelledAt   DateTime?
-  cancelledById String?
-  cancelledBy   User?     @relation("BillCancelledBy", fields: [cancelledById], references: [id])
-  cancelReason  String?
+  startedAt        DateTime
+  afterHours       Boolean      @default(false)
+  note             String?
+  createdAt        DateTime     @default(now())
+  createdById      String
+  createdBy        User         @relation("BillCreatedBy", fields: [createdById], references: [id])
+  cancelledAt      DateTime?
+  cancelledById    String?
+  cancelledBy      User?        @relation("BillCancelledBy", fields: [cancelledById], references: [id])
+  cancelReason     String?
+  // Khách quay lại Đang làm khi hủy phiếu: để biết sau đó có lên phiếu lại không
+  reopenedTicketId String?
+  reopenedTicket   QueueTicket? @relation("BillReopened", fields: [reopenedTicketId], references: [id])
 
   cashCloseId String? // đã chốt ca thì không hủy được nữa
   cashClose   CashClose? @relation("CloseBills", fields: [cashCloseId], references: [id])
@@ -443,7 +448,7 @@ model Bill {
   tipClose    CashClose? @relation("CloseTips", fields: [tipCloseId], references: [id])
 
   lines  BillLine[]
-  ticket QueueTicket?
+  ticket QueueTicket? @relation("BillTicket")
 
   @@unique([branchId, businessDate, number])
   @@index([customerId])
@@ -535,29 +540,30 @@ enum TicketStatus {
 
 // Số thứ tự: mỗi chi nhánh một dãy số, sang ngày mới đếm lại từ 1
 model QueueTicket {
-  id            String       @id @default(cuid())
-  branchId      String
-  branch        Branch       @relation(fields: [branchId], references: [id])
-  businessDate  DateTime     @db.Date
-  number        Int
-  status        TicketStatus @default(WAITING)
-  customerName  String?
-  phone         String?
-  note          String?
+  id             String       @id @default(cuid())
+  branchId       String
+  branch         Branch       @relation(fields: [branchId], references: [id])
+  businessDate   DateTime     @db.Date
+  number         Int
+  status         TicketStatus @default(WAITING)
+  customerName   String?
+  phone          String?
+  note           String?
   // Khách chọn đích danh thợ; trống = ai cũng được
-  wantedStaffId String?
-  wantedStaff   User?        @relation("TicketWantedStaff", fields: [wantedStaffId], references: [id])
+  wantedStaffId  String?
+  wantedStaff    User?        @relation("TicketWantedStaff", fields: [wantedStaffId], references: [id])
   // Thợ thực sự làm và giờ bấm "Bắt đầu làm"
-  staffId       String?
-  staff         User?        @relation("TicketStaff", fields: [staffId], references: [id])
-  startedAt     DateTime?
-  billId        String?      @unique
-  bill          Bill?        @relation(fields: [billId], references: [id])
-  appointment   Appointment?
-  createdAt     DateTime     @default(now())
-  createdById   String
-  createdBy     User         @relation("TicketCreatedBy", fields: [createdById], references: [id])
-  updatedAt     DateTime     @updatedAt
+  staffId        String?
+  staff          User?        @relation("TicketStaff", fields: [staffId], references: [id])
+  startedAt      DateTime?
+  billId         String?      @unique
+  bill           Bill?        @relation("BillTicket", fields: [billId], references: [id])
+  cancelledBills Bill[]       @relation("BillReopened")
+  appointment    Appointment?
+  createdAt      DateTime     @default(now())
+  createdById    String
+  createdBy      User         @relation("TicketCreatedBy", fields: [createdById], references: [id])
+  updatedAt      DateTime     @updatedAt
 
   @@unique([branchId, businessDate, number])
 }

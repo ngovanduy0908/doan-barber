@@ -9,6 +9,7 @@ import { POSITION_LABEL } from "@/lib/labels";
 import { DAY_OFF, shortBranch } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import { Attendance } from "./attendance";
+import { MoneyReview } from "./money-review";
 import { getOverview, LONG_WAIT } from "./data";
 
 const GRID = "md:grid-cols-[minmax(0,1fr)_8rem_5rem_5rem_5rem_5rem_9rem]";
@@ -85,6 +86,8 @@ export async function ManagerOverview({ user }: { user: CurrentUser }) {
           </ul>
         )}
       </Card>
+
+      {isAdmin && <MoneyReview user={user} />}
 
       <Card className="gap-0 overflow-hidden p-0">
         <h2 className="border-b px-4 py-3 font-semibold">{isAdmin ? "Từng chi nhánh hôm nay" : "Chi nhánh của bạn hôm nay"}</h2>

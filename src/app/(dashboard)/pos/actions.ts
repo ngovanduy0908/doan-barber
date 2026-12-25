@@ -259,7 +259,10 @@ export async function cancelBill(id: string, reason: string): Promise<ActionResu
       // Phiếu hủy trong ngày: khách quay lại mục Đang làm để lên phiếu lại, vẫn giữ giờ bắt đầu thật
       const ticket = await tx.queueTicket.findUnique({ where: { billId: id }, select: { id: true, number: true, businessDate: true } });
       const reopen = ticket && fromDb(ticket.businessDate) === vnDate();
-      if (reopen) await tx.queueTicket.update({ where: { id: ticket.id }, data: { status: "SERVING", billId: null } });
+      if (reopen) {
+        await tx.queueTicket.update({ where: { id: ticket.id }, data: { status: "SERVING", billId: null } });
+        await tx.bill.update({ where: { id }, data: { reopenedTicketId: ticket.id } });
+      }
       return { code: name, ticket: reopen ? ticket.number : null };
     });
     revalidatePath("/", "layout");

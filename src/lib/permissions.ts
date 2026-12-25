@@ -66,6 +66,9 @@ export const CLOSE_ROLES: Role[] = ["ADMIN", "MANAGER", "CASHIER"];
 /** Ai được xem báo cáo (Quản lý chỉ xem chi nhánh mình) */
 export const REPORT_VIEW_ROLES: Role[] = ["ADMIN", "MANAGER"];
 
+/** Cảnh báo về tiền (hủy phiếu, giảm giá, lệch quầy): chỉ Admin, vì Quản lý là người bị xem lại */
+export const REVIEW_ROLES: Role[] = ["ADMIN"];
+
 /** Ai được xem danh sách khách hàng */
 export const CUSTOMER_VIEW_ROLES: Role[] = ["ADMIN", "MANAGER", "CASHIER"];
 
