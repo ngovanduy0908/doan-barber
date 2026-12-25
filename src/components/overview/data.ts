@@ -25,7 +25,7 @@ export async function getOverview(user: CurrentUser) {
   const span = { gte: toDb(today), lte: toDb(addDays(today, 7)) };
   const [weekAhead, offAhead] = [{ workDate: span }, { offDate: span }];
 
-  const [rules, branches, totals, before, bills, open, tickets, users, stocks, booked, leaves, lates] = await Promise.all([
+  const [rules, branches, totals, before, bills, open, tickets, users, stocks, booked, leaves, lates, clocked] = await Promise.all([
     getWorkRules(),
     prisma.branch.findMany({ where: isAdmin ? {} : { id: mine }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, isActive: true } }),
     totalsOf({ range, branchId }),
@@ -51,6 +51,7 @@ export async function getOverview(user: CurrentUser) {
     }),
     prisma.leaveRequest.count({ where: { status: "PENDING", user: decidable(user) } }),
     prisma.payEntry.findMany({ where: { type: "LATE", date: toDb(today) }, select: { userId: true } }),
+    prisma.attendance.findMany({ where: { date: toDb(today) }, select: { userId: true, branchId: true, inAt: true } }),
   ]);
 
   const people = users.map((u) => ({ ...u, plan: planOf(u, rules) }));
@@ -70,6 +71,10 @@ export async function getOverview(user: CurrentUser) {
       without: w && !(w.isActive && plan?.kind === "WORK" && plan.branchId === a.branchId) ? w.fullName : null,
     };
   });
+  const clockIn = (id: string) => {
+    const c = clocked.find((x) => x.userId === id);
+    return c ? vnTime(c.inAt) : null;
+  };
   const nameOf = (id: string) => branches.find((b) => b.id === id)?.name ?? "chi nhánh khác";
   const waitOf = (id?: string) => {
     const waiting = tickets.filter((t) => t.status === "WAITING" && (!id || t.branchId === id));
@@ -77,6 +82,17 @@ export async function getOverview(user: CurrentUser) {
       waiting: waiting.length,
       longest: Math.max(0, ...waiting.map((t) => Math.floor((now.getTime() - t.createdAt.getTime()) / 60_000))),
       serving: tickets.filter((t) => t.status === "SERVING" && (!id || t.branchId === id)).length,
+    };
+  };
+
+  // Chi nhánh đã có người chấm công hôm nay mới nhắc: nơi chưa dùng chấm công thì không làm phiền
+  const clockOf = (id: string) => {
+    const here = people.filter((p) => p.plan?.kind === "WORK" && p.plan.branchId === id);
+    const used = clocked.some((c) => c.branchId === id);
+    const overdue = (start: string, end: string) => nowMinutes > toMinutes(start) + rules.lateGrace && nowMinutes < toMinutes(end);
+    return {
+      missing: used ? here.filter((p) => p.plan?.kind === "WORK" && overdue(p.plan.start, p.plan.end) && !clocked.some((c) => c.userId === p.id)).map((p) => p.fullName) : [],
+      lateToday: here.filter((p) => lates.some((l) => l.userId === p.id)).map((p) => p.fullName),
     };
   };
 
@@ -99,6 +115,7 @@ export async function getOverview(user: CurrentUser) {
           bills: sum?._count ?? 0,
           ...waitOf(b.id),
           working: people.filter((p) => p.plan?.kind === "WORK" && p.plan.branchId === b.id).length,
+          ...clockOf(b.id),
           /** Phiếu chưa chốt ca: của những ngày trước, và của hôm nay */
           oldOpen: unclosed.filter((x) => x.date < today),
           todayOpen: unclosed.find((x) => x.date === today)?.bills ?? 0,
@@ -112,7 +129,7 @@ export async function getOverview(user: CurrentUser) {
       ? []
       : people.flatMap((p) =>
           p.plan?.kind === "WORK" && p.plan.branchId === mine && (p.role === "STAFF" || p.role === "CASHIER")
-            ? [{ id: p.id, name: p.fullName, position: p.position, start: p.plan.start, late: lates.some((l) => l.userId === p.id) }]
+            ? [{ id: p.id, name: p.fullName, position: p.position, start: p.plan.start, late: lates.some((l) => l.userId === p.id), inAt: clockIn(p.id) }]
             : [],
         ),
     off: people.flatMap((p) => (p.plan?.kind === "OFF" ? [{ id: p.id, name: p.fullName, position: p.position, branch: nameOf(p.homeBranchId!), type: p.plan.type }] : [])),

@@ -10,6 +10,7 @@ export type WorkRules = {
   noticeDays: number;
   maxOffPerBranch: number;
   avoidWeekend: boolean;
+  lateGrace: number;
 };
 
 // Trùng với @default trong schema.prisma
@@ -22,6 +23,7 @@ export const DEFAULT_RULES: WorkRules = {
   noticeDays: 3,
   maxOffPerBranch: 2,
   avoidWeekend: true,
+  lateGrace: 10,
 };
 
 export type DayPlan =

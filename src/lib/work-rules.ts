@@ -6,6 +6,6 @@ import { DEFAULT_RULES, type WorkRules } from "@/lib/schedule";
 export async function getWorkRules(): Promise<WorkRules> {
   const row = await prisma.workRule.findUnique({ where: { id: 1 } });
   if (!row) return DEFAULT_RULES;
-  const { workStart, workEnd, monthlyOffDays, annualLeaveDays, maxOffInRow, noticeDays, maxOffPerBranch, avoidWeekend } = row;
-  return { workStart, workEnd, monthlyOffDays, annualLeaveDays, maxOffInRow, noticeDays, maxOffPerBranch, avoidWeekend };
+  const { workStart, workEnd, monthlyOffDays, annualLeaveDays, maxOffInRow, noticeDays, maxOffPerBranch, avoidWeekend, lateGrace } = row;
+  return { workStart, workEnd, monthlyOffDays, annualLeaveDays, maxOffInRow, noticeDays, maxOffPerBranch, avoidWeekend, lateGrace };
 }

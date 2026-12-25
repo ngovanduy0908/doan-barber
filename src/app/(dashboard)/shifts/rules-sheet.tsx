@@ -10,7 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import type { WorkRules } from "@/lib/schedule";
 import { saveWorkRules } from "./actions";
 
-type NumberKey = "monthlyOffDays" | "annualLeaveDays" | "maxOffInRow" | "noticeDays" | "maxOffPerBranch";
+type NumberKey = "monthlyOffDays" | "annualLeaveDays" | "maxOffInRow" | "noticeDays" | "maxOffPerBranch" | "lateGrace";
 const NUMBERS: { key: NumberKey; label: string; hint: string; suffix: string; limit: boolean }[] = [
   { key: "monthlyOffDays", label: "Nghỉ mỗi tháng", hint: "Luật lao động: bình quân ít nhất 4 ngày/tháng. Không cộng dồn sang tháng sau.", suffix: "ngày", limit: true },
   { key: "annualLeaveDays", label: "Phép năm", hint: "Luật lao động: ít nhất 12 ngày/năm với người đã làm đủ 12 tháng.", suffix: "ngày", limit: true },
@@ -55,6 +55,7 @@ export function RulesSheet({ rules, onCancel, onDone }: { rules: WorkRules; onCa
             <Input id="workEnd" type="time" value={form.workEnd} onChange={(e) => set({ workEnd: e.target.value })} className="h-9" aria-invalid={!!errors.workEnd} />
           </FormField>
         </div>
+        {numberField({ key: "lateGrace", label: "Cho phép trễ", hint: "Vào ca trễ quá số phút này thì web ghi đi muộn, mất thưởng chuyên cần tháng đó.", suffix: "phút", limit: false })}
       </section>
       <section className="space-y-3 border-t pt-4">
         <div>

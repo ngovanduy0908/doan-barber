@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { NumberInput } from "@/components/ui/number-input";
 import { SearchSelect } from "@/components/ui/search-select";
 import { formatPhone } from "@/lib/format";
 import { createBranch, updateBranch } from "./actions";
@@ -61,6 +62,7 @@ function BranchForm({
   const [provinceCode, setProvinceCode] = useState(branch?.provinceCode ?? null);
   const [wardCode, setWardCode] = useState(branch?.wardCode ?? null);
   const [location, setLocation] = useState(branch?.location ?? null);
+  const [checkInRadius, setCheckInRadius] = useState<number | null>(branch?.checkInRadius ?? 100);
   const divisions = useDivisions();
   const province = divisions?.find((p) => p.code === provinceCode);
   const ward = province?.wards.find((w) => w.code === wardCode);
@@ -81,6 +83,7 @@ function BranchForm({
     const e: Record<string, string> = {};
     if (name.trim().length < 2) e.name = "Nhập tên chi nhánh (ít nhất 2 ký tự)";
     if (provinceCode !== null && wardCode === null) e.wardCode = "Chọn xã / phường";
+    if (!checkInRadius || checkInRadius < 30 || checkInRadius > 500) e.checkInRadius = "Từ 30 đến 500 m";
     if (!openTime) e.openTime = "Chọn giờ mở cửa";
     if (!closeTime) e.closeTime = "Chọn giờ đóng cửa";
     else if (openTime && closeTime <= openTime) e.closeTime = "Giờ đóng cửa phải sau giờ mở cửa";
@@ -92,7 +95,7 @@ function BranchForm({
     ev.preventDefault();
     setServerError(null);
     if (!validate()) return;
-    const data = { name: name.trim(), address: address.trim(), provinceCode, wardCode, location, openTime, closeTime };
+    const data = { name: name.trim(), address: address.trim(), provinceCode, wardCode, location, checkInRadius: checkInRadius ?? 0, openTime, closeTime };
     startTransition(async () => {
       const r = isEdit ? await updateBranch(branch.id, data) : await createBranch(data);
       if (r.ok) return onDone(r.message);
@@ -168,6 +171,10 @@ function BranchForm({
           />
           {errors.location && <p className="text-xs text-destructive">{errors.location}</p>}
         </div>
+
+        <Field label="Bán kính chấm công" htmlFor="checkInRadius" error={errors.checkInRadius} hint="Nhân viên đứng cách ghim trong khoảng này mới vào ca, ra ca được. Định vị trong nhà hay lệch 20 đến 50 m, nên để khoảng 100 m rồi siết dần.">
+          <NumberInput id="checkInRadius" value={checkInRadius} onChange={setCheckInRadius} max={500} suffix="m" aria-invalid={!!errors.checkInRadius} />
+        </Field>
 
         <div className="space-y-1.5">
           <Label>Số điện thoại</Label>

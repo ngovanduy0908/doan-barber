@@ -10,7 +10,7 @@ import { canEditBranches } from "@/lib/permissions";
 import { findDivision } from "@/lib/divisions";
 import { inVietnam } from "@/lib/geo";
 
-export type BranchFieldErrors = Partial<Record<"name" | "address" | "provinceCode" | "wardCode" | "location" | "openTime" | "closeTime", string>>;
+export type BranchFieldErrors = Partial<Record<"name" | "address" | "provinceCode" | "wardCode" | "location" | "checkInRadius" | "openTime" | "closeTime", string>>;
 export type BranchActionResult = { ok: true; message: string } | { ok: false; error: string; fieldErrors?: BranchFieldErrors };
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -21,6 +21,7 @@ const branchSchema = z.object({
   provinceCode: z.number().int().nullable(),
   wardCode: z.number().int().nullable(),
   location: z.object({ lat: z.number(), lng: z.number() }).refine(inVietnam, "Vị trí nằm ngoài Việt Nam").nullable(),
+  checkInRadius: z.number({ error: "Nhập số mét" }).int().min(30, "Ít nhất 30 m").max(500, "Tối đa 500 m"),
   openTime: z.string().regex(TIME, "Giờ không hợp lệ"),
   closeTime: z.string().regex(TIME, "Giờ không hợp lệ"),
 });
@@ -83,12 +84,12 @@ export async function deleteBranch(id: string): Promise<BranchActionResult> {
   if (!(await isAdmin())) return { ok: false, error: "Chỉ Admin được xóa chi nhánh." };
   const branch = await prisma.branch.findUnique({
     where: { id },
-    select: { name: true, isActive: true, _count: { select: { homeStaff: true, shifts: true, stockMovements: true, customers: true, bills: true, cashCloses: true, queueTickets: true, appointments: true } } },
+    select: { name: true, isActive: true, _count: { select: { homeStaff: true, shifts: true, stockMovements: true, customers: true, bills: true, cashCloses: true, queueTickets: true, appointments: true, attendances: true } } },
   });
   if (!branch) return { ok: false, error: "Không tìm thấy chi nhánh." };
 
   const c = branch._count;
-  if (c.homeStaff + c.shifts + c.stockMovements + c.customers + c.bills + c.cashCloses + c.queueTickets + c.appointments > 0) {
+  if (c.homeStaff + c.shifts + c.stockMovements + c.customers + c.bills + c.cashCloses + c.queueTickets + c.appointments + c.attendances > 0) {
     return { ok: false, error: `${branch.name} đã có dữ liệu (nhân viên, ca làm, hàng trong kho hoặc khách) nên không xóa được. Hãy dùng “Tạm đóng” thay thế.` };
   }
   if (branch.isActive && (await prisma.branch.count({ where: { isActive: true } })) <= 1) {
@@ -113,6 +114,7 @@ type BranchData = {
   wardCode: number | null;
   latitude: number | null;
   longitude: number | null;
+  checkInRadius: number;
   openTime: string;
   closeTime: string;
 };
@@ -153,6 +155,7 @@ async function validate(
       wardCode: ward?.code ?? null,
       latitude: d.location?.lat ?? null,
       longitude: d.location?.lng ?? null,
+      checkInRadius: d.checkInRadius,
       openTime: d.openTime,
       closeTime: d.closeTime,
     },

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { CheckIn } from "@/components/attendance/check-in";
 import { Card } from "@/components/ui/card";
 import type { CurrentUser } from "@/lib/auth";
 import { toDb, vnDate } from "@/lib/dates";
@@ -33,6 +34,8 @@ export async function StaffOverview({ user }: { user: CurrentUser }) {
 
   return (
     <>
+      <CheckIn userId={user.id} />
+
       <Card className="gap-0 overflow-hidden p-0">
         <div className="border-b px-4 py-3">
           <h2 className="font-semibold">Lịch của bạn hôm nay</h2>
@@ -58,6 +61,13 @@ export async function StaffOverview({ user }: { user: CurrentUser }) {
             <ChevronRight className="size-4 text-muted-foreground" />
           </Link>
         )}
+        <Link href="/me" className="flex items-center justify-between gap-3 border-t px-4 py-3 hover:bg-muted/50">
+          <span>
+            <span className="block font-medium">Lịch & thu nhập</span>
+            <span className="block text-sm text-muted-foreground">Lịch sắp tới, hoa hồng từng ngày và phiếu lương</span>
+          </span>
+          <ChevronRight className="size-4 text-muted-foreground" />
+        </Link>
         <Link href="/leave" className="flex items-center justify-between gap-3 border-t px-4 py-3 hover:bg-muted/50">
           <span>
             <span className="block font-medium">Xin nghỉ</span>

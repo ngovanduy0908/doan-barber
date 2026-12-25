@@ -5,10 +5,10 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { dateRange, dayMonth, diffDays, isDate, longDay, monthOf, toDb, vnDate, vnDateTime } from "@/lib/dates";
+import { dateRange, dayMonth, diffDays, isDate, longDay, toDb, vnDate, vnDateTime } from "@/lib/dates";
 import { movedAway, overQuota, warningsFor, writeOff } from "@/lib/day-off";
 import { canManage, canTransferStaff, SHIFT_VIEW_ROLES } from "@/lib/permissions";
-import { getPlanOf } from "@/lib/pos-access";
+import { attendanceTarget } from "@/lib/attendance";
 import { DAY_OFF } from "@/lib/schedule";
 import { getWorkRules } from "@/lib/work-rules";
 import { fieldErrorsOf, FORM_ERROR, type ActionResult } from "@/lib/validation";
@@ -114,14 +114,10 @@ export async function setLate(userId: string, date: string, late: boolean): Prom
   const actor = await getCurrentUser();
   if (!SHIFT_VIEW_ROLES.includes(actor.role)) return { ok: false, error: "Bạn không có quyền ghi đi muộn." };
   if (!isDate(date) || date > vnDate()) return { ok: false, error: "Ngày này chưa tới." };
-  const target = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true, role: true, homeBranchId: true, isSystemAdmin: true } });
-  if (!target || target.role === "ADMIN") return { ok: false, error: "Không tìm thấy nhân viên." };
-  const plan = await getPlanOf(userId, date);
-  const guestHere = actor.role === "MANAGER" && !!actor.homeBranchId && plan?.kind === "WORK" && plan.branchId === actor.homeBranchId && (target.role === "STAFF" || target.role === "CASHIER");
-  if (!canManage(actor, target) && !guestHere) return { ok: false, error: actor.id === userId ? "Bạn không tự ghi cho mình được." : "Người này không thuộc chi nhánh của bạn." };
+  const access = await attendanceTarget(actor, userId, date);
+  if ("error" in access) return { ok: false, error: access.error! };
+  const { target, plan } = access;
   if (late && plan?.kind !== "WORK") return { ok: false, error: `${target.fullName} nghỉ ngày này.` };
-  const month = monthOf(date);
-  if (await prisma.payrollLock.findUnique({ where: { month }, select: { month: true } })) return { ok: false, error: `Tháng ${Number(month.slice(5))} đã chốt lương nên không sửa được.` };
 
   await prisma.$transaction(async (tx) => {
     // Bấm hai lần liền cũng chỉ ghi một dòng
@@ -130,7 +126,7 @@ export async function setLate(userId: string, date: string, late: boolean): Prom
     if (!late) await tx.payEntry.deleteMany({ where: mark });
     else if (!(await tx.payEntry.findFirst({ where: mark, select: { id: true } }))) await tx.payEntry.create({ data: { ...mark, createdById: actor.id } });
   });
-  for (const path of ["/", "/shifts", "/payroll"]) revalidatePath(path);
+  for (const path of ["/", "/shifts", "/payroll", "/attendance"]) revalidatePath(path);
   return { ok: true, message: late ? `Đã ghi ${target.fullName} đi muộn ${dayMonth(date)}.` : `Đã bỏ đi muộn ${dayMonth(date)} của ${target.fullName}.` };
 }
 
@@ -145,6 +141,7 @@ const rulesSchema = z
     noticeDays: z.number({ error: "Nhập số" }).int().min(0).max(30, "Tối đa 30"),
     maxOffPerBranch: count(50),
     avoidWeekend: z.boolean(),
+    lateGrace: z.number({ error: "Nhập số" }).int().min(0).max(120, "Tối đa 120"),
   })
   .refine((r) => r.workEnd > r.workStart, { path: ["workEnd"], message: "Phải sau giờ bắt đầu" });
 export type RulesInput = { [K in keyof z.input<typeof rulesSchema>]: z.input<typeof rulesSchema>[K] };

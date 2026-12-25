@@ -80,6 +80,8 @@ model Branch {
   staffCanBill    Boolean  @default(false)
   // Thưởng chuyên cần mỗi tháng ở chi nhánh này (0 = không thưởng)
   attendanceBonus Int      @default(0)
+  // Đứng cách ghim trong bán kính này (mét) mới chấm công được
+  checkInRadius   Int      @default(100)
   isActive        Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -95,6 +97,7 @@ model Branch {
   cashCloses     CashClose[]
   queueTickets   QueueTicket[]
   appointments   Appointment[]
+  attendances    Attendance[]
 }
 
 // ───────────────────────── Nhân sự ─────────────────────────
@@ -143,6 +146,8 @@ model User {
   createdEntries      PayEntry[]      @relation("PayEntryCreatedBy")
   payrollLocks        PayrollLock[]
   paySlips            PaySlip[]
+  attendances         Attendance[]    @relation("AttendanceStaff")
+  editedAttendances   Attendance[]    @relation("AttendanceEditedBy")
 
   lastLoginAt      DateTime?
   // Chống dò mật khẩu: sai 5 lần liên tiếp thì khóa đăng nhập 15 phút
@@ -238,6 +243,27 @@ model LeaveRequest {
   @@index([userId, createdAt])
 }
 
+// Chấm công: mỗi người một dòng mỗi ngày. Chỉ lưu khoảng cách tới quán, KHÔNG lưu tọa độ của nhân viên
+model Attendance {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation("AttendanceStaff", fields: [userId], references: [id])
+  date        DateTime  @db.Date
+  branchId    String
+  branch      Branch    @relation(fields: [branchId], references: [id])
+  inAt        DateTime
+  inMeters    Int? // trống = quản lý ghi tay
+  outAt       DateTime?
+  outMeters   Int?
+  lateMinutes Int       @default(0) // chỉ ghi khi trễ quá WorkRule.lateGrace
+  editedById  String?
+  editedBy    User?     @relation("AttendanceEditedBy", fields: [editedById], references: [id])
+  editNote    String? // lý do sửa và giờ cũ
+
+  @@unique([userId, date])
+  @@index([branchId, date])
+}
+
 // Quy định giờ làm và ngày nghỉ chung cả chuỗi: chỉ một dòng id = 1, chưa có thì dùng mặc định
 model WorkRule {
   id              Int      @id @default(1)
@@ -249,6 +275,7 @@ model WorkRule {
   noticeDays      Int      @default(3) // báo trước ít hơn thì nhắc
   maxOffPerBranch Int      @default(2) // số người nghỉ cùng ngày ở một chi nhánh, nhiều hơn thì nhắc
   avoidWeekend    Boolean  @default(true) // nhắc khi nghỉ thứ 7, chủ nhật
+  lateGrace       Int      @default(10) // vào ca trễ quá số phút này mới tính đi muộn
   updatedAt       DateTime @updatedAt
 }
 

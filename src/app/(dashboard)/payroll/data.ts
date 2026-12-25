@@ -4,14 +4,14 @@ import { fromDb, monthBounds, toDb } from "@/lib/dates";
 import { computeSlip, type Slip } from "@/lib/payroll";
 import { getWorkRules } from "@/lib/work-rules";
 
-/** Tính lương mọi người trong tháng theo số liệu hiện tại (chưa chốt) */
-export async function computePayroll(month: string): Promise<Slip[]> {
+/** Tính lương trong tháng theo số liệu hiện tại (chưa chốt): mọi người, hoặc một người */
+export async function computePayroll(month: string, userId?: string): Promise<Slip[]> {
   const { from, to } = monthBounds(month);
   const range = { gte: toDb(from), lte: toDb(to) };
   const [rules, users, work] = await Promise.all([
     getWorkRules(),
     prisma.user.findMany({
-      where: { role: { not: "ADMIN" } },
+      where: { role: { not: "ADMIN" }, id: userId },
       orderBy: [{ homeBranch: { createdAt: "asc" } }, { position: "asc" }, { createdAt: "asc" }],
       select: {
         id: true,
@@ -30,7 +30,7 @@ export async function computePayroll(month: string): Promise<Slip[]> {
              CASE WHEN l."productId" IS NOT NULL THEN 'sales' WHEN b."afterHours" THEN 'afterHours' ELSE 'services' END AS "kind",
              SUM(s."amount")::float8 AS "amount", COUNT(DISTINCT b."id")::int AS "bills"
       FROM "BillStaff" s JOIN "BillLine" l ON l."id" = s."lineId" JOIN "Bill" b ON b."id" = l."billId"
-      WHERE b."status" = 'PAID' AND b."businessDate" BETWEEN ${from}::date AND ${to}::date
+      WHERE b."status" = 'PAID' AND b."businessDate" BETWEEN ${from}::date AND ${to}::date AND (${userId ?? null}::text IS NULL OR s."userId" = ${userId ?? null}::text)
       GROUP BY 1, 2`,
   ]);
 
@@ -65,6 +65,13 @@ export async function computePayroll(month: string): Promise<Slip[]> {
     const joinedLater = !startDate && fromDb(u.createdAt) > to;
     return slip.employedDays > 0 && !joinedLater && (u.isActive || (endDate !== null && endDate >= from)) ? [slip] : [];
   });
+}
+
+/** Lương của một người. locked = Admin đã chốt, số không đổi nữa */
+export async function getSlip(month: string, userId: string): Promise<{ locked: boolean; slip: Slip | null }> {
+  const lock = await prisma.payrollLock.findUnique({ where: { month }, select: { slips: { where: { userId }, select: { data: true } } } });
+  if (lock) return { locked: true, slip: (lock.slips[0]?.data as unknown as Slip) ?? null };
+  return { locked: false, slip: (await computePayroll(month, userId))[0] ?? null };
 }
 
 export async function getPayroll(month: string) {

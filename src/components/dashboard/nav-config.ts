@@ -3,6 +3,8 @@ import {
   CalendarClock,
   CalendarOff,
   CalendarRange,
+  ClipboardCheck,
+  IdCard,
   LayoutDashboard,
   Package,
   Receipt,
@@ -45,8 +47,10 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Nhân sự",
     items: [
+      { title: "Lịch & thu nhập", href: "/me", icon: IdCard, roles: ["MANAGER", "CASHIER", "STAFF"] },
       { title: "Nhân viên", href: "/staff", icon: Users, roles: ["ADMIN", "MANAGER"] },
       { title: "Ca làm & điều động", href: "/shifts", icon: CalendarRange, roles: ["ADMIN", "MANAGER"] },
+      { title: "Chấm công", href: "/attendance", icon: ClipboardCheck, roles: ["ADMIN", "MANAGER"] },
       { title: "Xin nghỉ", href: "/leave", icon: CalendarOff },
       { title: "Bảng lương", href: "/payroll", icon: Wallet, roles: ["ADMIN"] },
     ],

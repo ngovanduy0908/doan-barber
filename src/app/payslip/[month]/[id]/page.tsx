@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
-import { getPayroll } from "@/app/(dashboard)/payroll/data";
-import { requireRole } from "@/lib/auth";
+import { getSlip } from "@/app/(dashboard)/payroll/data";
+import { getCurrentUser } from "@/lib/auth";
 import { BRAND_NAME } from "@/lib/brand";
 import { vnd } from "@/lib/format";
 import { POSITION_LABEL } from "@/lib/labels";
@@ -25,12 +25,13 @@ export default function PayslipPage(props: Props) {
 
 async function Payslip({ params }: Props) {
   await connection();
-  await requireRole(["ADMIN"]);
+  const user = await getCurrentUser();
   const { month, id } = await params;
+  // Mỗi người chỉ xem được phiếu của mình
+  if (user.role !== "ADMIN" && user.id !== id) redirect("/?denied=1");
   if (!isMonth(month)) notFound();
-  const { locked, slips } = await getPayroll(month);
-  const s = slips.find((x) => x.userId === id);
-  if (!s) notFound();
+  const { locked, slip: s } = await getSlip(month, id);
+  if (!s || (!locked && user.role !== "ADMIN")) notFound();
 
   return (
     <div className="min-h-svh bg-stone-200 px-4 py-6 print:min-h-0 print:bg-white print:p-0">

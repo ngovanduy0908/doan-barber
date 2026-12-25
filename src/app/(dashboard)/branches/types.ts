@@ -9,6 +9,7 @@ export type BranchRow = {
   wardCode: number | null;
   fullAddress: string | null; // ghép cả xã/phường, tỉnh
   location: LatLng | null; // vị trí chấm trên bản đồ
+  checkInRadius: number; // mét, bán kính chấm công
   managerPhones: { name: string; phone: string }[]; // hotline, ưu tiên hơn số chủ chuỗi
   openTime: string;
   closeTime: string;

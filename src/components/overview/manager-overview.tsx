@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ChevronRight } from "lucide-react";
 import { Change } from "@/components/dashboard/change";
+import { CheckIn } from "@/components/attendance/check-in";
 import { Card } from "@/components/ui/card";
 import type { CurrentUser } from "@/lib/auth";
 import { dayMonth } from "@/lib/dates";
@@ -27,6 +28,8 @@ export async function ManagerOverview({ user }: { user: CurrentUser }) {
     ...(o.closed && b.todayOpen && !b.waiting && !b.serving
       ? [{ key: `today-${b.id}`, href: `/pos/close?branch=${b.id}`, title: `${shortBranch(b.name)} chưa chốt ca hôm nay`, detail: `Đã hết giờ làm, còn ${b.todayOpen} phiếu chưa chốt` }]
       : []),
+    ...(isAdmin && b.lateToday.length ? [{ key: `muon-${b.id}`, href: "/attendance", title: `Đi muộn hôm nay ở ${shortBranch(b.name)}`, detail: b.lateToday.join(", ") }] : []),
+    ...(b.missing.length ? [{ key: `clock-${b.id}`, href: "/attendance", title: `${b.missing.length} người chưa vào ca ở ${shortBranch(b.name)}`, detail: b.missing.join(", ") }] : []),
     ...(b.longest >= LONG_WAIT ? [{ key: `wait-${b.id}`, href: `/queue?branch=${b.id}`, title: `Khách chờ lâu ở ${shortBranch(b.name)}`, detail: `Lâu nhất đã ${b.longest} phút, đang có ${b.waiting} khách chờ` }] : []),
     ...o.orphaned.filter((a) => a.branchId === b.id).map((a) => ({ key: `off-${a.id}`, href: `/appointments?branch=${b.id}&date=${a.date}`, title: `${a.name} hẹn ${a.without} nhưng thợ không có ca`, detail: `${a.time} ngày ${dayMonth(a.date)} ở ${shortBranch(b.name)}. Đổi thợ hoặc gọi lại cho khách` })),
     ...o.lateAppointments.filter((a) => a.branchId === b.id).map((a) => ({ key: `late-${a.id}`, href: `/appointments?branch=${b.id}`, title: `${a.name} trễ hẹn ${a.late} phút`, detail: `Hẹn ${a.time} ở ${shortBranch(b.name)}` })),
@@ -41,6 +44,7 @@ export async function ManagerOverview({ user }: { user: CurrentUser }) {
 
   return (
     <>
+      {!isAdmin && <CheckIn userId={user.id} />}
       <section className="space-y-2">
         <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {tiles.map((t) => (
