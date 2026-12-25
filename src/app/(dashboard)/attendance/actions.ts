@@ -17,7 +17,7 @@ const refresh = () => ["/", "/me", "/attendance", "/shifts", "/payroll"].forEach
 const no = (error: string): ActionResult => ({ ok: false, error });
 const distance = (m: number) => (m < 1000 ? `${m} m` : `${(m / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} km`);
 
-const MAX_BLUR = 200; // sai số lớn hơn thì khoảng cách không còn ý nghĩa
+const MAX_BLUR = 200; // sai số lớn hơn thì khoảng cách không còn ý nghĩa, trừ khi chi nhánh để bán kính rộng hơn
 const spot = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracy: z.number().min(0) });
 export type Spot = z.input<typeof spot>;
 
@@ -35,7 +35,9 @@ export async function clock(kind: "IN" | "OUT", where: Spot): Promise<ActionResu
   const branch = await prisma.branch.findUniqueOrThrow({ where: { id: plan.branchId }, select: { name: true, latitude: true, longitude: true, checkInRadius: true } });
   const name = shortBranch(branch.name);
   if (branch.latitude === null || branch.longitude === null) return no(`${name} chưa ghim vị trí trên bản đồ. Nhờ Admin ghim ở trang Chi nhánh.`);
-  if (at.data.accuracy > MAX_BLUR) return no(`Định vị đang lệch tới ${distance(Math.round(at.data.accuracy))}. Bật vị trí chính xác (GPS), ra gần cửa rồi thử lại.`);
+  const maxBlur = Math.max(MAX_BLUR, branch.checkInRadius);
+  if (at.data.accuracy > maxBlur)
+    return no(`Thiết bị chỉ đoán được vị trí với sai số ${distance(Math.round(at.data.accuracy))}, cần dưới ${maxBlur} m. Dùng điện thoại, bật vị trí chính xác (GPS), ra gần cửa rồi thử lại.`);
   const meters = metersBetween(at.data, { lat: branch.latitude, lng: branch.longitude });
   if (meters > branch.checkInRadius) return no(`Bạn đang cách ${name} khoảng ${distance(meters)}. Phải đứng trong ${branch.checkInRadius} m mới chấm công được.`);
 
