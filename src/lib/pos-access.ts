@@ -41,6 +41,12 @@ export async function getRoster(branchId: string, date = vnDate()): Promise<Rost
   });
 }
 
+/** Lịch của một người vào một ngày */
+export async function getPlanOf(userId: string, date: string) {
+  const [rules, row] = await Promise.all([getWorkRules(), prisma.user.findUnique({ where: { id: userId }, select: { homeBranchId: true, ...planSelect(date) } })]);
+  return row && planOf(row, rules);
+}
+
 type Access = { branches: { id: string; name: string }[]; reason: string | null };
 
 /** Các chi nhánh người này làm việc hôm nay (dùng hàng chờ); rỗng thì reason nói vì sao */

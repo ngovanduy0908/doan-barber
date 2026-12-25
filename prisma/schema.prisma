@@ -126,6 +126,8 @@ model User {
   stockMovements      StockMovement[]
   daysOff             DayOff[]        @relation("DayOffStaff")
   createdDaysOff      DayOff[]        @relation("DayOffCreatedBy")
+  leaveRequests       LeaveRequest[]  @relation("LeaveStaff")
+  decidedLeaves       LeaveRequest[]  @relation("LeaveDecidedBy")
   createdBills        Bill[]          @relation("BillCreatedBy")
   cancelledBills      Bill[]          @relation("BillCancelledBy")
   tips                Bill[]          @relation("BillTipStaff")
@@ -205,6 +207,33 @@ model DayOff {
 
   @@unique([userId, offDate])
   @@index([offDate])
+}
+
+enum LeaveStatus {
+  PENDING // Chờ duyệt
+  APPROVED // Đã duyệt, đã ghi vào DayOff
+  REJECTED // Không duyệt
+  CANCELLED // Người xin tự rút
+}
+
+// Đơn xin nghỉ. Duyệt xong mới sinh ra các dòng DayOff
+model LeaveRequest {
+  id          String      @id @default(cuid())
+  userId      String
+  user        User        @relation("LeaveStaff", fields: [userId], references: [id])
+  type        DayOffType
+  fromDate    DateTime    @db.Date
+  toDate      DateTime    @db.Date
+  reason      String?
+  status      LeaveStatus @default(PENDING)
+  reply       String? // lời nhắn của người duyệt
+  decidedById String?
+  decidedBy   User?       @relation("LeaveDecidedBy", fields: [decidedById], references: [id])
+  decidedAt   DateTime?
+  createdAt   DateTime    @default(now())
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
 }
 
 // Quy định giờ làm và ngày nghỉ chung cả chuỗi: chỉ một dòng id = 1, chưa có thì dùng mặc định

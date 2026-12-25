@@ -60,6 +60,7 @@ async function ShiftsData({ searchParams }: { searchParams: Search }) {
         createdAt: true,
         shifts: { where: { workDate: weekRange }, select: { branchId: true, workDate: true, startAt: true, endAt: true, note: true } },
         daysOff: { where: { offDate: weekRange }, select: { offDate: true, type: true, note: true } },
+        payEntries: { where: { type: "LATE", date: weekRange }, select: { date: true } },
       },
     }),
     prisma.dayOff.groupBy({
@@ -105,6 +106,7 @@ async function ShiftsData({ searchParams }: { searchParams: Search }) {
         monthlyUsed: isGuest ? 0 : used(u.id, "MONTHLY"),
         annualUsed: isGuest ? 0 : used(u.id, "ANNUAL"),
         days,
+        late: dates.map((d, i) => days[i].kind === "WORK" && u.payEntries.some((e) => fromDb(e.date) === d)),
       },
     ];
   });

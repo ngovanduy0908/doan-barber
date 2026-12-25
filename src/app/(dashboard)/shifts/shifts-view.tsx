@@ -82,6 +82,7 @@ export function ShiftsView({ staff, branches, dates, today, month, rules, isAdmi
       date={dates[i]}
       plan={s.homeBranchId === groupId || worksAt(s.days[i], groupId) ? s.days[i] : { kind: "NONE" }}
       groupId={groupId}
+      late={s.late[i]}
       rules={rules}
       nameOf={nameOf}
       onClick={() => setPanel({ kind: "day", staff: s, index: i })}
@@ -265,6 +266,7 @@ export function ShiftsView({ staff, branches, dates, today, month, rules, isAdmi
               branches={branches}
               rules={rules}
               month={month}
+              late={dates[panel.index] <= today && panel.staff.days[panel.index].kind === "WORK" ? panel.staff.late[panel.index] : null}
               isAdmin={isAdmin}
               onCancel={() => setPanel(null)}
               onDone={done}
@@ -295,6 +297,7 @@ function PlanButton({
   date,
   plan,
   groupId,
+  late,
   rules,
   nameOf,
   onClick,
@@ -303,6 +306,7 @@ function PlanButton({
   date: string;
   plan: DayPlan;
   groupId: string;
+  late: boolean;
   rules: WorkRules;
   nameOf: (id: string) => string;
   onClick: () => void;
@@ -338,7 +342,7 @@ function PlanButton({
     label = hours;
     text = `Làm ${hours}`;
   }
-  const full = [`${staff.name}, ${longDay(date)}: ${text}`, plan.note].filter(Boolean).join(". ");
+  const full = [`${staff.name}, ${longDay(date)}: ${text}${late ? ", đi muộn" : ""}`, plan.note].filter(Boolean).join(". ");
 
   return (
     <button
@@ -352,7 +356,10 @@ function PlanButton({
         tone,
       )}
     >
-      {label}
+      <span className="min-w-0">
+        {label}
+        {late && <span className="block font-semibold text-red-700">Muộn</span>}
+      </span>
     </button>
   );
 }

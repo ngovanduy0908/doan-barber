@@ -4,6 +4,7 @@ import type { CurrentUser } from "@/lib/auth";
 import { totalsOf } from "@/app/(dashboard)/reports/data";
 import { LATE_AFTER, toMinutes } from "@/lib/appointments";
 import { addDays, fromDb, toDb, vnDate, vnDateTime, vnTime } from "@/lib/dates";
+import { decidable } from "@/lib/permissions";
 import { planOf, planSelect } from "@/lib/pos-access";
 import { previousRange } from "@/lib/report-range";
 import { getWorkRules } from "@/lib/work-rules";
@@ -24,7 +25,7 @@ export async function getOverview(user: CurrentUser) {
   const span = { gte: toDb(today), lte: toDb(addDays(today, 7)) };
   const [weekAhead, offAhead] = [{ workDate: span }, { offDate: span }];
 
-  const [rules, branches, totals, before, bills, open, tickets, users, stocks, booked] = await Promise.all([
+  const [rules, branches, totals, before, bills, open, tickets, users, stocks, booked, leaves, lates] = await Promise.all([
     getWorkRules(),
     prisma.branch.findMany({ where: isAdmin ? {} : { id: mine }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, isActive: true } }),
     totalsOf({ range, branchId }),
@@ -35,7 +36,7 @@ export async function getOverview(user: CurrentUser) {
     prisma.user.findMany({
       where: { isActive: true, role: { not: "ADMIN" }, ...(!isAdmin && { OR: [{ homeBranchId: mine }, { shifts: { some: { branchId: mine, workDate: toDb(today) } } }] }) },
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-      select: { id: true, fullName: true, position: true, homeBranchId: true, ...planSelect(today) },
+      select: { id: true, fullName: true, role: true, position: true, homeBranchId: true, ...planSelect(today) },
     }),
     prisma.productStock.findMany({
       where: { ...inBranch, branch: { isActive: true }, product: { isActive: true } },
@@ -48,6 +49,8 @@ export async function getOverview(user: CurrentUser) {
       orderBy: [{ date: "asc" }, { time: "asc" }],
       select: { id: true, branchId: true, date: true, time: true, customerName: true, wantedStaff: { select: { id: true, fullName: true, isActive: true, homeBranchId: true, shifts: { where: weekAhead }, daysOff: { where: offAhead, select: { type: true, note: true, offDate: true } } } } },
     }),
+    prisma.leaveRequest.count({ where: { status: "PENDING", user: decidable(user) } }),
+    prisma.payEntry.findMany({ where: { type: "LATE", date: toDb(today) }, select: { userId: true } }),
   ]);
 
   const people = users.map((u) => ({ ...u, plan: planOf(u, rules) }));
@@ -103,6 +106,15 @@ export async function getOverview(user: CurrentUser) {
       })
       // Chi nhánh tạm đóng chỉ hiện khi còn việc dở
       .filter((b) => b.isActive || b.bills > 0 || b.oldOpen.length > 0),
+    leaves,
+    /** Người làm ở chi nhánh của Quản lý hôm nay, để ghi đi muộn */
+    working: isAdmin
+      ? []
+      : people.flatMap((p) =>
+          p.plan?.kind === "WORK" && p.plan.branchId === mine && (p.role === "STAFF" || p.role === "CASHIER")
+            ? [{ id: p.id, name: p.fullName, position: p.position, start: p.plan.start, late: lates.some((l) => l.userId === p.id) }]
+            : [],
+        ),
     off: people.flatMap((p) => (p.plan?.kind === "OFF" ? [{ id: p.id, name: p.fullName, position: p.position, branch: nameOf(p.homeBranchId!), type: p.plan.type }] : [])),
     moved: people.flatMap((p) => (p.plan?.kind === "WORK" && p.plan.branchId !== p.homeBranchId ? [{ id: p.id, name: p.fullName, to: nameOf(p.plan.branchId) }] : [])),
     lowStock: stocks.filter((s) => s.quantity <= s.product.lowStockAt).map((s) => ({ id: s.id, name: s.product.name, branch: s.branch.name, quantity: s.quantity })),

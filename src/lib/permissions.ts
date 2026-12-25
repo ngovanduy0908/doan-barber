@@ -68,3 +68,7 @@ export const REPORT_VIEW_ROLES: Role[] = ["ADMIN", "MANAGER"];
 
 /** Ai được xem danh sách khách hàng */
 export const CUSTOMER_VIEW_ROLES: Role[] = ["ADMIN", "MANAGER", "CASHIER"];
+
+/** Đơn xin nghỉ người này được duyệt, khớp với canManage: Quản lý duyệt thợ, thu ngân chi nhánh mình; đơn của Quản lý do Admin duyệt */
+export const decidable = (actor: Pick<Actor, "id" | "role" | "homeBranchId">) =>
+  actor.role === "ADMIN" ? { id: { not: actor.id } } : { homeBranchId: actor.role === "MANAGER" && actor.homeBranchId ? actor.homeBranchId : "__none__", role: { in: ["STAFF", "CASHIER"] as Role[] } };

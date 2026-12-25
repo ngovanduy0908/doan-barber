@@ -14,6 +14,7 @@ export type StaffWeek = {
   monthlyUsed: number;
   annualUsed: number;
   days: DayPlan[]; // thứ 2 -> chủ nhật
+  late: boolean[];
 };
 
 export type BranchInfo = { id: string; name: string; isActive: boolean };

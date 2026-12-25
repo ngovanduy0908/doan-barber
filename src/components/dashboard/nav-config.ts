@@ -1,6 +1,7 @@
 import {
   BarChart3,
   CalendarClock,
+  CalendarOff,
   CalendarRange,
   LayoutDashboard,
   Package,
@@ -45,6 +46,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { title: "Nhân viên", href: "/staff", icon: Users, roles: ["ADMIN", "MANAGER"] },
       { title: "Ca làm & điều động", href: "/shifts", icon: CalendarRange, roles: ["ADMIN", "MANAGER"] },
+      { title: "Xin nghỉ", href: "/leave", icon: CalendarOff },
       { title: "Bảng lương", href: "/payroll", icon: Wallet, roles: ["ADMIN"] },
     ],
   },

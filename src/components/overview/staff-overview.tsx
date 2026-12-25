@@ -58,6 +58,13 @@ export async function StaffOverview({ user }: { user: CurrentUser }) {
             <ChevronRight className="size-4 text-muted-foreground" />
           </Link>
         )}
+        <Link href="/leave" className="flex items-center justify-between gap-3 border-t px-4 py-3 hover:bg-muted/50">
+          <span>
+            <span className="block font-medium">Xin nghỉ</span>
+            <span className="block text-sm text-muted-foreground">Gửi đơn và xem đơn đã được duyệt chưa</span>
+          </span>
+          <ChevronRight className="size-4 text-muted-foreground" />
+        </Link>
       </Card>
 
       <Card className="gap-0 overflow-hidden p-0">

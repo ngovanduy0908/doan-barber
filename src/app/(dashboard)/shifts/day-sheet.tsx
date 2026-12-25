@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { CalendarRange } from "lucide-react";
 import { SheetForm } from "@/components/dashboard/form-sheet";
+import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { SimpleSelect } from "@/components/ui/simple-select";
@@ -11,7 +12,7 @@ import type { DayOffType } from "@/generated/prisma/enums";
 import { longDay } from "@/lib/dates";
 import { DAY_OFF, type DayPlan, type WorkRules } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
-import { saveDays } from "./actions";
+import { saveDays, setLate } from "./actions";
 import type { BranchInfo, StaffWeek } from "./types";
 
 type Props = {
@@ -21,13 +22,15 @@ type Props = {
   branches: BranchInfo[];
   rules: WorkRules;
   month: string;
+  /** Đã ghi đi muộn chưa; null = ngày này không ghi được (chưa tới, hoặc nghỉ) */
+  late: boolean | null;
   isAdmin: boolean;
   onCancel: () => void;
   onDone: (message: string) => void;
 };
 
 // Xếp một hoặc nhiều ngày cho một người: đi làm (giờ, chi nhánh) hoặc nghỉ
-export function DaySheet({ staff, date, plan, branches, rules, month, isAdmin, onCancel, onDone }: Props) {
+export function DaySheet({ staff, date, plan, branches, rules, month, late, isAdmin, onCancel, onDone }: Props) {
   const work = plan.kind === "WORK" ? plan : null;
   const [mode, setMode] = useState<"WORK" | "OFF">(plan.kind === "OFF" ? "OFF" : "WORK");
   const [from, setFrom] = useState(date);
@@ -88,6 +91,30 @@ export function DaySheet({ staff, date, plan, branches, rules, month, isAdmin, o
       onCancel={onCancel}
       onSubmit={submit}
     >
+      {late !== null && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+          <p className="text-sm">
+            <span className="block font-medium">{late ? "Đã ghi đi muộn" : "Đi làm đúng giờ"}</span>
+            <span className="text-muted-foreground">Đi muộn thì mất thưởng chuyên cần của tháng.</span>
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-9 shrink-0"
+            disabled={pending}
+            onClick={() =>
+              startTransition(async () => {
+                const r = await setLate(staff.id, date, !late);
+                if (r.ok) onDone(r.message);
+                else setServerError(r.error);
+              })
+            }
+          >
+            {late ? "Bỏ đi muộn" : "Ghi đi muộn"}
+          </Button>
+        </div>
+      )}
+
       <Tabs value={mode} onValueChange={(v) => edit(setMode)(v as "WORK" | "OFF")}>
         <TabsList className="w-full">
           <TabsTrigger value="WORK">Đi làm</TabsTrigger>
