@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { attendanceTarget, lateBy, syncLate } from "@/lib/attendance";
+import { attendanceTarget, earlyBy, lateBy, syncLate } from "@/lib/attendance";
 import { isDate, monthOf, toDb, vnDate, vnDateTime, vnTime } from "@/lib/dates";
 import { metersBetween } from "@/lib/geo";
 import { SHIFT_VIEW_ROLES } from "@/lib/permissions";
@@ -48,7 +48,7 @@ export async function clock(kind: "IN" | "OUT", where: Spot): Promise<ActionResu
     const row = await tx.attendance.findUnique({ where: day });
     if (kind === "OUT") {
       if (!row) return no("Bạn chưa vào ca hôm nay.");
-      await tx.attendance.update({ where: day, data: { outAt: now, outMeters: meters } });
+      await tx.attendance.update({ where: day, data: { outAt: now, outMeters: meters, earlyMinutes: earlyBy(now, plan.end, rules.lateGrace) } });
       return { ok: true, message: `Đã ra ca lúc ${vnTime(now)}.` };
     }
     if (row) return no(`Bạn đã vào ca lúc ${vnTime(row.inAt)}.`);
@@ -102,7 +102,7 @@ export async function editAttendance(input: EditInput): Promise<ActionResult> {
     const minutes = sameIn ? old.lateMinutes : lateBy(inAt, plan.start, rules.lateGrace);
     const data = {
       ...(!sameIn && { inAt, inMeters: null }),
-      ...(!sameOut && { outAt, outMeters: null }),
+      ...(!sameOut && { outAt, outMeters: null, earlyMinutes: outAt ? earlyBy(outAt, plan.end, rules.lateGrace) : 0 }),
       lateMinutes: minutes,
       editedById: actor.id,
       editNote: old && !(sameIn && sameOut) ? `${d.note} (trước đó ${vnTime(old.inAt)}–${old.outAt ? vnTime(old.outAt) : "chưa ra"})` : d.note,

@@ -20,7 +20,10 @@ export async function ManagerOverview({ user }: { user: CurrentUser }) {
   const o = await getOverview(user);
   const isAdmin = user.role === "ADMIN";
 
-  const requests = o.leaves ? [{ key: "leave", href: "/leave", title: `${o.leaves} đơn xin nghỉ chờ duyệt`, detail: "Bấm để xem và duyệt" }] : [];
+  const requests = [
+    ...(o.leaves ? [{ key: "leave", href: "/leave", title: `${o.leaves} đơn xin nghỉ chờ duyệt`, detail: "Bấm để xem và duyệt" }] : []),
+    ...(o.overtime ? [{ key: "overtime", href: "/overtime", title: `${o.overtime} phiếu ngoài giờ chờ duyệt`, detail: "Thợ tự khai giờ làm, duyệt thì mới hưởng mức ngoài giờ" }] : []),
+  ];
   const todo = [...requests, ...o.branches.flatMap((b) => [
     ...(b.oldOpen.length
       ? [{ key: `old-${b.id}`, href: `/pos/close?branch=${b.id}`, title: `${shortBranch(b.name)} chưa chốt ca`, detail: `Còn ${b.oldOpen.reduce((n, x) => n + x.bills, 0)} phiếu của ngày ${b.oldOpen.map((x) => dayMonth(x.date)).join(", ")}` }]

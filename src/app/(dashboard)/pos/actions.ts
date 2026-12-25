@@ -48,7 +48,7 @@ const billSchema = z.object({
   expectedTotal: z.number().int(),
 });
 export type BillInput = z.input<typeof billSchema>;
-export type BillResult = { ok: true; id: string; code: string; total: number } | { ok: false; error: string; fieldErrors?: Record<string, string> };
+export type BillResult = { ok: true; id: string; code: string; total: number; overtime: boolean } | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 // Lỗi có thể nói thẳng cho người dùng, ném ra để hủy toàn bộ giao dịch
 class UserError extends Error {}
@@ -76,10 +76,9 @@ export async function createBill(input: BillInput): Promise<BillResult> {
   const now = new Date();
   let startedAt = vnDateTime(today, d.startTime);
   // Giờ bắt đầu quyết định mức hoa hồng ngoài giờ: thợ tự lên phiếu theo số thì lấy giờ đã bấm, không cho sửa
-  if (user.role === "STAFF" && d.ticketId) {
-    const ticket = await prisma.queueTicket.findUnique({ where: { id: d.ticketId }, select: { startedAt: true } });
-    if (ticket?.startedAt) startedAt = vnDateTime(vnDate(ticket.startedAt), vnTime(ticket.startedAt));
-  }
+  const ticket = d.ticketId ? await prisma.queueTicket.findUnique({ where: { id: d.ticketId }, select: { startedAt: true } }) : null;
+  const pressedAt = ticket?.startedAt ? vnDateTime(vnDate(ticket.startedAt), vnTime(ticket.startedAt)) : null;
+  if (user.role === "STAFF" && pressedAt) startedAt = pressedAt;
   if (startedAt > now) return bad("startTime", "Giờ bắt đầu chưa tới");
 
   const ids = (kind: "SERVICE" | "PRODUCT") => [...new Set(d.lines.filter((l) => l.kind === kind).map((l) => l.id))];
@@ -90,7 +89,11 @@ export async function createBill(input: BillInput): Promise<BillResult> {
     prisma.product.findMany({ where: { id: { in: ids("PRODUCT") }, isActive: true }, include: { branchPrices } }),
     getShopSetting(),
   ]);
-  const afterHours = rule.percent > 0 && vnTime(startedAt) >= rule.from;
+  const isLate = rule.percent > 0 && vnTime(startedAt) >= rule.from;
+  // Tự khai giờ (không theo số thứ tự) mà chính mình hưởng hoa hồng thì tạm tính mức thường, chờ duyệt
+  const gains = d.lines.some((l) => l.staffId === user.id || (l.kind === "SERVICE" && l.helperId === user.id));
+  const mustAsk = isLate && gains && startedAt.getTime() !== pressedAt?.getTime();
+  let asks = false;
 
   // Tính từng dòng
   type Draft = {
@@ -101,7 +104,7 @@ export async function createBill(input: BillInput): Promise<BillResult> {
     unitPrice: number;
     levelExtra: number;
     customerAsked: boolean;
-    staff: { userId: string; position: (typeof roster)[number]["position"]; ratePercent: number }[];
+    staff: { userId: string; position: (typeof roster)[number]["position"]; ratePercent: number; regularRate?: number; overtimeRate?: number }[];
   };
   const drafts: Draft[] = [];
   for (const line of d.lines) {
@@ -115,13 +118,21 @@ export async function createBill(input: BillInput): Promise<BillResult> {
       const base = priceAt(s, d.branchId) + extra;
       const unitPrice = s.isPriceFrom ? (line.price ?? base) : base;
       if (unitPrice < base) return { ok: false, error: `${s.name}: giá thấp nhất là ${vnd.format(base)}.` };
-      const staff = [{ userId: person.id, position: person.position, ratePercent: rateOf(s.commissions, person.position) }];
+      const staff: Draft["staff"] = [{ userId: person.id, position: person.position, ratePercent: rateOf(s.commissions, person.position) }];
       if (line.helperId) {
         const helper = roster.find((p) => p.id === line.helperId);
         if (helper?.position !== "ASSISTANT_BARBER" || !canHaveHelper(s.category, s.commissions, person.position)) return { ok: false, error: `${s.name}: chọn lại thợ phụ.` };
         staff.push({ userId: helper.id, position: helper.position, ratePercent: rateOf(s.commissions, "ASSISTANT_BARBER") });
       }
-      if (afterHours) afterHoursRates(staff.map((x) => x.ratePercent), rule.percent).forEach((rate, i) => (staff[i].ratePercent = rate));
+      if (isLate) {
+        afterHoursRates(staff.map((x) => x.ratePercent), rule.percent).forEach((rate, i) => {
+          if (!mustAsk) staff[i].ratePercent = rate;
+          else {
+            if (rate !== staff[i].ratePercent) asks = true;
+            Object.assign(staff[i], { regularRate: staff[i].ratePercent, overtimeRate: rate });
+          }
+        });
+      }
       drafts.push({ serviceId: s.id, name: s.name, quantity: 1, unitPrice, levelExtra: extra, customerAsked: line.asked, staff });
     } else {
       const p = products.find((x) => x.id === line.id);
@@ -153,7 +164,7 @@ export async function createBill(input: BillInput): Promise<BillResult> {
   try {
     const bill = await prisma.$transaction(async (tx) => {
       await lockBranch(tx, d.branchId);
-      const saved = await tx.bill.findUnique({ where: { clientKey: d.clientKey }, select: { id: true, number: true, total: true, businessDate: true, createdById: true } });
+      const saved = await tx.bill.findUnique({ where: { clientKey: d.clientKey }, select: { id: true, number: true, total: true, businessDate: true, createdById: true, overtime: true } });
       if (saved) {
         if (saved.createdById !== user.id) throw new UserError("Phiếu bị trùng mã. Tải lại trang rồi thử lại.");
         return saved; // bấm hai lần hoặc gửi lại do mạng chậm
@@ -188,7 +199,8 @@ export async function createBill(input: BillInput): Promise<BillResult> {
           tip: d.tip,
           tipUserId: d.tip ? d.tipUserId : null,
           startedAt,
-          afterHours,
+          afterHours: isLate && !asks,
+          overtime: asks ? "PENDING" : null,
           note: d.note,
           createdById: user.id,
           lines: {
@@ -198,7 +210,7 @@ export async function createBill(input: BillInput): Promise<BillResult> {
             }),
           },
         },
-        select: { id: true, number: true, total: true, businessDate: true },
+        select: { id: true, number: true, total: true, businessDate: true, overtime: true },
       });
       if (d.ticketId) {
         const { count } = await tx.queueTicket.updateMany({
@@ -211,7 +223,7 @@ export async function createBill(input: BillInput): Promise<BillResult> {
       return created;
     });
     revalidatePath("/", "layout");
-    return { ok: true, id: bill.id, code: billCode(fromDb(bill.businessDate), bill.number), total: bill.total };
+    return { ok: true, id: bill.id, code: billCode(fromDb(bill.businessDate), bill.number), total: bill.total, overtime: bill.overtime === "PENDING" };
   } catch (e) {
     if (e instanceof UserError) return { ok: false, error: e.message };
     throw e;

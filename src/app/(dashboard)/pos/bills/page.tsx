@@ -68,6 +68,9 @@ async function BillsData({ searchParams }: { searchParams: Search }) {
     cancelledBy: b.cancelledBy?.fullName ?? null,
     cancelReason: b.cancelReason,
     canCancel: b.status === "PAID" && !b.cashCloseId && seesPay && canUseBranch(user, b.branchId),
+    overtime: b.overtime,
+    overtimeNote: b.overtimeNote,
+    mine: b.lines.flatMap((l) => l.staff).reduce<number | null>((n, s) => (s.userId === user.id ? (n ?? 0) + s.amount : n), null),
     lines: b.lines.map((l) => ({
       id: l.id,
       name: l.name,
@@ -75,7 +78,7 @@ async function BillsData({ searchParams }: { searchParams: Search }) {
       unitPrice: l.unitPrice,
       levelExtra: l.levelExtra,
       amount: l.amount,
-      staff: l.staff.map((s) => ({ name: s.user.fullName, commission: seesPay || s.userId === user.id ? s.amount : null })),
+      staff: l.staff.map((s) => ({ name: s.user.fullName, ...(seesPay || s.userId === user.id ? { rate: s.ratePercent, commission: s.amount } : { rate: null, commission: null }) })),
     })),
   }));
 

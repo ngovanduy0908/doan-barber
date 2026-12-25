@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { PaginationBar } from "@/components/ui/pagination-bar";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { usePagination } from "@/hooks/use-pagination";
-import { PAYMENT_LABEL } from "@/lib/billing";
+import { OVERTIME_LABEL, PAYMENT_LABEL } from "@/lib/billing";
 import { addDays, longDay, vnTime } from "@/lib/dates";
 import { formatPhone, vnd } from "@/lib/format";
 import { shortBranch } from "@/lib/schedule";
@@ -101,6 +101,8 @@ export function BillsView({ header, bills, date, today, branchQuery, showBranch,
                     <div className="shrink-0 text-right">
                       <p className={cn("font-semibold tabular-nums", b.status === "CANCELLED" && "line-through")}>{vnd.format(b.total)}</p>
                       <p className="text-xs text-muted-foreground">{b.status === "CANCELLED" ? <span className="font-medium text-red-700">Đã hủy</span> : PAYMENT_LABEL[b.paymentMethod]}</p>
+                      {ownOnly && b.status === "PAID" && b.mine !== null && <p className="text-xs font-medium text-emerald-800 tabular-nums">Bạn được {vnd.format(b.mine)}</p>}
+                      {b.status === "PAID" && b.overtime === "PENDING" && <p className="text-xs font-medium text-amber-800">Chờ duyệt ngoài giờ</p>}
                     </div>
                   </button>
                 </li>
@@ -147,6 +149,7 @@ function BillDetail({ bill: b, onCancelled }: { bill: BillRow; onCancelled: (mes
     ["Bắt đầu làm", time(b.startedAt)],
     ["Lập phiếu", `${time(b.createdAt)} · ${b.createdBy}`],
     ...(b.transferRef ? ([["Nội dung chuyển khoản", b.transferRef]] as [string, string][]) : []),
+    ...(b.overtime ? ([["Ngoài giờ", [OVERTIME_LABEL[b.overtime], b.overtimeNote].filter(Boolean).join(": ")]] as [string, string][]) : []),
     ...(b.note ? ([["Ghi chú", b.note]] as [string, string][]) : []),
   ];
 
@@ -176,7 +179,7 @@ function BillDetail({ bill: b, onCancelled }: { bill: BillRow; onCancelled: (mes
               {l.staff.map((s) => (
                 <div key={s.name} className="flex justify-between gap-3 text-xs text-muted-foreground">
                   <span>{s.name}</span>
-                  {s.commission !== null && <span className="tabular-nums">hoa hồng {vnd.format(s.commission)}</span>}
+                  {s.commission !== null && <span className="tabular-nums">hoa hồng {s.rate}%, {vnd.format(s.commission)}</span>}
                 </div>
               ))}
             </li>

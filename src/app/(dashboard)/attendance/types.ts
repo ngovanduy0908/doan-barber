@@ -13,6 +13,7 @@ export type ClockRow = {
   inMeters: number | null;
   outMeters: number | null;
   lateMinutes: number;
+  earlyMinutes: number;
   /** Có dòng đi muộn trong bảng lương */
   late: boolean;
   edited: string | null;

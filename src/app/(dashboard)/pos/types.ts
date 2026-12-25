@@ -1,4 +1,4 @@
-import type { BillStatus, PaymentMethod, Position, ServiceCategory } from "@/generated/prisma/enums";
+import type { BillStatus, OvertimeStatus, PaymentMethod, Position, ServiceCategory } from "@/generated/prisma/enums";
 import type { LevelExtra } from "@/lib/catalog";
 
 export type PosService = {
@@ -40,6 +40,10 @@ export type BillRow = {
   cancelledBy: string | null;
   cancelReason: string | null;
   canCancel: boolean;
+  overtime: OvertimeStatus | null;
+  overtimeNote: string | null;
+  /** Hoa hồng của chính người xem ở phiếu này; null = không có phần */
+  mine: number | null;
   lines: {
     id: string;
     name: string;
@@ -48,6 +52,6 @@ export type BillRow = {
     levelExtra: number;
     amount: number;
     /** commission = null: người xem không được biết hoa hồng của người này */
-    staff: { name: string; commission: number | null }[];
+    staff: { name: string; rate: number | null; commission: number | null }[];
   }[];
 };

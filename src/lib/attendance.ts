@@ -28,6 +28,12 @@ export function lateBy(at: Date, start: string, grace: number) {
   return minutes > grace ? minutes : 0;
 }
 
+/** Số phút về sớm, cùng mức cho phép với đi muộn */
+export function earlyBy(at: Date, end: string, grace: number) {
+  const minutes = toMinutes(end) - toMinutes(vnTime(at));
+  return minutes > grace ? minutes : 0;
+}
+
 /** Ghi hoặc bỏ dòng đi muộn theo giờ vào ca. Nhớ khóa dòng User trước khi gọi */
 export async function syncLate(tx: Tx, d: { userId: string; date: string; minutes: number; at: Date; actorId: string }) {
   const mark = { userId: d.userId, type: "LATE" as const, date: toDb(d.date) };

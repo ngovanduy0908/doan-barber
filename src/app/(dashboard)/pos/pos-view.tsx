@@ -54,7 +54,7 @@ type Props = {
   /** Số thứ tự được mở từ trang Hàng chờ */
   wantedTicket: string | null;
 };
-type Done = { id: string; code: string; total: number; ticket: number | null };
+type Done = { id: string; code: string; total: number; overtime: boolean; ticket: number | null };
 
 export function PosView({ header, wantedTicket, ...props }: Props) {
   const router = useRouter();
@@ -74,6 +74,7 @@ export function PosView({ header, wantedTicket, ...props }: Props) {
             <p className="text-lg font-semibold">Đã lưu phiếu {done.code}</p>
             <p className="text-3xl font-semibold tabular-nums">{vnd.format(done.total)}</p>
             {done.ticket && <p className="text-muted-foreground">Số {done.ticket} đã xong</p>}
+            {done.overtime && <p className="mt-2 text-sm text-amber-900">Phiếu ngoài giờ, đang chờ quản lý hoặc Admin duyệt. Tạm tính hoa hồng mức thường.</p>}
           </div>
           <div className="flex flex-wrap justify-center gap-2">
             <Button variant="outline" className="h-11 px-5" nativeButton={false} render={<Link href={`/receipt/${done.id}?print=1`} target="_blank" prefetch={false} />}>

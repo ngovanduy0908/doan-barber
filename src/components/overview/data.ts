@@ -4,7 +4,7 @@ import type { CurrentUser } from "@/lib/auth";
 import { totalsOf } from "@/app/(dashboard)/reports/data";
 import { LATE_AFTER, toMinutes } from "@/lib/appointments";
 import { addDays, fromDb, toDb, vnDate, vnDateTime, vnTime } from "@/lib/dates";
-import { decidable } from "@/lib/permissions";
+import { decidable, overtimeScope } from "@/lib/permissions";
 import { planOf, planSelect } from "@/lib/pos-access";
 import { previousRange } from "@/lib/report-range";
 import { getWorkRules } from "@/lib/work-rules";
@@ -25,7 +25,7 @@ export async function getOverview(user: CurrentUser) {
   const span = { gte: toDb(today), lte: toDb(addDays(today, 7)) };
   const [weekAhead, offAhead] = [{ workDate: span }, { offDate: span }];
 
-  const [rules, branches, totals, before, bills, open, tickets, users, stocks, booked, leaves, lates, clocked] = await Promise.all([
+  const [rules, branches, totals, before, bills, open, tickets, users, stocks, booked, leaves, lates, clocked, overtime] = await Promise.all([
     getWorkRules(),
     prisma.branch.findMany({ where: isAdmin ? {} : { id: mine }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, isActive: true } }),
     totalsOf({ range, branchId }),
@@ -52,6 +52,7 @@ export async function getOverview(user: CurrentUser) {
     prisma.leaveRequest.count({ where: { status: "PENDING", user: decidable(user) } }),
     prisma.payEntry.findMany({ where: { type: "LATE", date: toDb(today) }, select: { userId: true } }),
     prisma.attendance.findMany({ where: { date: toDb(today) }, select: { userId: true, branchId: true, inAt: true } }),
+    prisma.bill.count({ where: { ...overtimeScope(user), overtime: "PENDING", status: "PAID" } }),
   ]);
 
   const people = users.map((u) => ({ ...u, plan: planOf(u, rules) }));
@@ -124,6 +125,7 @@ export async function getOverview(user: CurrentUser) {
       // Chi nhánh tạm đóng chỉ hiện khi còn việc dở
       .filter((b) => b.isActive || b.bills > 0 || b.oldOpen.length > 0),
     leaves,
+    overtime,
     /** Người làm ở chi nhánh của Quản lý hôm nay, để ghi đi muộn */
     working: isAdmin
       ? []

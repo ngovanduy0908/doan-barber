@@ -2,15 +2,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { ChevronLeft, ChevronRight, Printer } from "lucide-react";
+import { ChevronRight, Printer } from "lucide-react";
+import { issuesOf, MonthTiles } from "@/components/attendance/month-days";
 import { ListPageSkeleton } from "@/components/dashboard/list-page-skeleton";
+import { MonthSwitch } from "@/components/dashboard/month-switch";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { getMonthAttendance } from "@/lib/attendance-month";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import { addDays, dateRange, fromDb, isWeekend, longDay, monthBounds, monthOf, toDb, vnDate, vnTime } from "@/lib/dates";
 import { vnd } from "@/lib/format";
-import { isMonth, monthLabel, shiftMonth, slipLines } from "@/lib/payroll";
+import { isMonth, monthLabel, slipLines } from "@/lib/payroll";
 import { planOf } from "@/lib/pos-access";
 import { DAY_OFF, shortBranch } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
@@ -44,7 +47,7 @@ async function Me({ searchParams }: { searchParams: Search }) {
   const last = isCurrent ? addDays(today, AHEAD) : to;
   const range = { gte: toDb(from), lte: toDb(last) };
 
-  const [rules, me, branches, daily, { locked, slip }] = await Promise.all([
+  const [rules, me, branches, daily, { locked, slip }, [attendance], waiting] = await Promise.all([
     getWorkRules(),
     prisma.user.findUniqueOrThrow({
       where: { id: user.id },
@@ -54,7 +57,6 @@ async function Me({ searchParams }: { searchParams: Search }) {
         shifts: { where: { workDate: range }, select: { workDate: true, branchId: true, startAt: true, endAt: true, note: true } },
         daysOff: { where: { offDate: range }, select: { offDate: true, type: true, note: true } },
         attendances: { where: { date: range }, select: { date: true, inAt: true, outAt: true } },
-        payEntries: { where: { type: "LATE", date: range }, select: { date: true } },
       },
     }),
     prisma.branch.findMany({ select: { id: true, name: true } }),
@@ -64,6 +66,8 @@ async function Me({ searchParams }: { searchParams: Search }) {
       WHERE b."status" = 'PAID' AND s."userId" = ${user.id} AND b."businessDate" BETWEEN ${from}::date AND ${to}::date
       GROUP BY 1`,
     getSlip(month, user.id),
+    getMonthAttendance(month, { id: user.id }),
+    prisma.bill.count({ where: { status: "PAID", overtime: "PENDING", businessDate: { gte: toDb(from), lte: toDb(to) }, lines: { some: { staff: { some: { userId: user.id } } } } } }),
   ]);
 
   const since = vnDate(me.createdAt);
@@ -77,33 +81,18 @@ async function Me({ searchParams }: { searchParams: Search }) {
         plan,
         away: plan?.kind === "WORK" && plan.branchId !== me.homeBranchId ? shortBranch(branches.find((b) => b.id === plan.branchId)?.name ?? "") : null,
         clock: a ? `Vào ${vnTime(a.inAt)}${a.outAt ? `, ra ${vnTime(a.outAt)}` : ""}` : null,
-        late: me.payEntries.some((e) => fromDb(e.date) === d),
+        issues: issuesOf(attendance?.days.find((x) => x.date === d) ?? null),
         work: daily.find((x) => x.date === d),
       };
     });
   const upcoming = days.filter((d) => d.date >= today);
   const past = days.filter((d) => d.date <= today && monthOf(d.date) === month).reverse();
-  const nav = "size-9";
 
   return (
     <div className="flex flex-col gap-5 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Lịch & thu nhập</h1>
-        <div className="flex w-full items-center gap-1 sm:w-auto">
-          <Button variant="outline" size="icon" className={nav} aria-label="Tháng trước" nativeButton={false} render={<Link href={`/me?month=${shiftMonth(month, -1)}`} />}>
-            <ChevronLeft className="size-4" />
-          </Button>
-          <p className="min-w-32 flex-1 text-center font-medium tabular-nums">{monthLabel(month)}</p>
-          {isCurrent ? (
-            <Button variant="outline" size="icon" className={nav} aria-label="Tháng sau" disabled>
-              <ChevronRight className="size-4" />
-            </Button>
-          ) : (
-            <Button variant="outline" size="icon" className={nav} aria-label="Tháng sau" nativeButton={false} render={<Link href={`/me?month=${shiftMonth(month, 1)}`} />}>
-              <ChevronRight className="size-4" />
-            </Button>
-          )}
-        </div>
+        <MonthSwitch month={month} isCurrent={isCurrent} path="/me" />
       </div>
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
@@ -133,6 +122,13 @@ async function Me({ searchParams }: { searchParams: Search }) {
                   <dd className="whitespace-nowrap tabular-nums">{vnd.format(slip.net)}</dd>
                 </div>
               </dl>
+              <Link href={`/me/commission?month=${month}`} className="flex items-center justify-between gap-3 border-t px-4 py-3 hover:bg-muted/50">
+                <span>
+                  <span className="block font-medium">Hoa hồng từng phiếu</span>
+                  <span className={cn("block text-sm", waiting ? "text-amber-800" : "text-muted-foreground")}>{waiting ? `${waiting} phiếu ngoài giờ chờ duyệt, đang tính mức thường` : "Mỗi phiếu được bao nhiêu %, bao nhiêu tiền"}</span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </Link>
               {locked && (
                 <div className="border-t p-3">
                   <Button variant="outline" className="h-10 w-full" nativeButton={false} render={<Link href={`/payslip/${month}/${user.id}`} target="_blank" prefetch={false} />}>
@@ -163,6 +159,12 @@ async function Me({ searchParams }: { searchParams: Search }) {
               </ul>
             </Card>
           )}
+          {attendance && (
+            <Card className="gap-0 overflow-hidden p-0 [&_dl]:border-b-0">
+              <h2 className="border-b px-4 py-3 font-semibold">Chuyên cần {monthLabel(month).toLowerCase()}</h2>
+              <MonthTiles person={attendance} />
+            </Card>
+          )}
           <Card className="gap-0 overflow-hidden p-0">
             <div className="border-b px-4 py-3">
               <h2 className="font-semibold">Từng ngày trong tháng</h2>
@@ -176,8 +178,13 @@ async function Me({ searchParams }: { searchParams: Search }) {
                     <span className="min-w-0">
                       <span className="block">{longDay(d.date)}</span>
                       <span className="block text-sm text-muted-foreground tabular-nums">
-                        {d.plan?.kind === "OFF" ? DAY_OFF[d.plan.type].label : (d.clock ?? "Không có chấm công")}
-                        {d.late && <b className="font-medium text-red-700"> · Đi muộn</b>}
+                        {d.plan?.kind === "OFF" ? DAY_OFF[d.plan.type].label : (d.clock ?? (d.issues.length ? null : "Không có chấm công"))}
+                        {d.issues.length > 0 && (
+                          <b className="font-medium text-red-700">
+                            {d.clock && " · "}
+                            {d.issues.join(", ")}
+                          </b>
+                        )}
                       </span>
                     </span>
                     <span className="shrink-0 text-right">

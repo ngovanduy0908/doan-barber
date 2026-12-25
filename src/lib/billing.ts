@@ -1,8 +1,10 @@
 // Cách tính tiền của phiếu. Màn hình và server dùng CHUNG các hàm này để không bao giờ lệch nhau
-import type { PaymentMethod, Position, ServiceCategory } from "@/generated/prisma/enums";
+import type { OvertimeStatus, PaymentMethod, Position, ServiceCategory } from "@/generated/prisma/enums";
 import { levelExtra, type LevelExtra } from "@/lib/catalog";
 
 export const PAYMENT_LABEL: Record<PaymentMethod, string> = { CASH: "Tiền mặt", TRANSFER: "Chuyển khoản" };
+export const OVERTIME_LABEL: Record<OvertimeStatus, string> = { PENDING: "Chờ duyệt", APPROVED: "Đã duyệt", REJECTED: "Không duyệt" };
+export const OVERTIME_BADGE: Record<OvertimeStatus, string> = { PENDING: "bg-amber-100 text-amber-900", APPROVED: "bg-emerald-100 text-emerald-900", REJECTED: "bg-stone-200 text-stone-800" };
 
 type Commission = { position: Position; ratePercent: number };
 type Worker = { position: Position | null; level: number | null };

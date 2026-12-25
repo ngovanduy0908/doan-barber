@@ -80,6 +80,7 @@ async function AttendanceData({ searchParams }: { searchParams: Search }) {
         inMeters: a?.inMeters ?? null,
         outMeters: a?.outMeters ?? null,
         lateMinutes: a?.lateMinutes ?? 0,
+        earlyMinutes: a?.earlyMinutes ?? 0,
         late: u.payEntries.length > 0,
         edited: a?.editedBy ? `${a.editedBy.fullName} sửa: ${a.editNote}` : null,
         canEdit: canManage(viewer, u) || (!isAdmin && guest),

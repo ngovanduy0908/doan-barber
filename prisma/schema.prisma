@@ -133,6 +133,7 @@ model User {
   decidedLeaves       LeaveRequest[]  @relation("LeaveDecidedBy")
   createdBills        Bill[]          @relation("BillCreatedBy")
   cancelledBills      Bill[]          @relation("BillCancelledBy")
+  overtimeDecisions   Bill[]          @relation("BillOvertimeBy")
   tips                Bill[]          @relation("BillTipStaff")
   billWork            BillStaff[]
   cashCloses          CashClose[]
@@ -216,6 +217,12 @@ model DayOff {
   @@index([offDate])
 }
 
+enum OvertimeStatus {
+  PENDING // Chờ duyệt, tạm hưởng mức thường
+  APPROVED // Hưởng mức ngoài giờ
+  REJECTED // Giữ mức thường
+}
+
 enum LeaveStatus {
   PENDING // Chờ duyệt
   APPROVED // Đã duyệt, đã ghi vào DayOff
@@ -245,20 +252,21 @@ model LeaveRequest {
 
 // Chấm công: mỗi người một dòng mỗi ngày. Chỉ lưu khoảng cách tới quán, KHÔNG lưu tọa độ của nhân viên
 model Attendance {
-  id          String    @id @default(cuid())
-  userId      String
-  user        User      @relation("AttendanceStaff", fields: [userId], references: [id])
-  date        DateTime  @db.Date
-  branchId    String
-  branch      Branch    @relation(fields: [branchId], references: [id])
-  inAt        DateTime
-  inMeters    Int? // trống = quản lý ghi tay
-  outAt       DateTime?
-  outMeters   Int?
-  lateMinutes Int       @default(0) // chỉ ghi khi trễ quá WorkRule.lateGrace
-  editedById  String?
-  editedBy    User?     @relation("AttendanceEditedBy", fields: [editedById], references: [id])
-  editNote    String? // lý do sửa và giờ cũ
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation("AttendanceStaff", fields: [userId], references: [id])
+  date         DateTime  @db.Date
+  branchId     String
+  branch       Branch    @relation(fields: [branchId], references: [id])
+  inAt         DateTime
+  inMeters     Int? // trống = quản lý ghi tay
+  outAt        DateTime?
+  outMeters    Int?
+  lateMinutes  Int       @default(0) // chỉ ghi khi trễ quá WorkRule.lateGrace
+  earlyMinutes Int       @default(0) // về sớm quá WorkRule.lateGrace, chỉ để thống kê
+  editedById   String?
+  editedBy     User?     @relation("AttendanceEditedBy", fields: [editedById], references: [id])
+  editNote     String? // lý do sửa và giờ cũ
 
   @@unique([userId, date])
   @@index([branchId, date])
@@ -456,18 +464,24 @@ model Bill {
 
   // Giờ bắt đầu làm: từ ShopSetting.afterHoursFrom trở đi thì dịch vụ hưởng mức ngoài giờ
   startedAt        DateTime
-  afterHours       Boolean      @default(false)
+  afterHours       Boolean         @default(false) // đang hưởng mức ngoài giờ
+  // Người lên phiếu tự khai giờ và cũng hưởng hoa hồng: phải có người duyệt mới lên mức ngoài giờ. Trống = không cần duyệt
+  overtime         OvertimeStatus?
+  overtimeById     String?
+  overtimeBy       User?           @relation("BillOvertimeBy", fields: [overtimeById], references: [id])
+  overtimeAt       DateTime?
+  overtimeNote     String?
   note             String?
-  createdAt        DateTime     @default(now())
+  createdAt        DateTime        @default(now())
   createdById      String
-  createdBy        User         @relation("BillCreatedBy", fields: [createdById], references: [id])
+  createdBy        User            @relation("BillCreatedBy", fields: [createdById], references: [id])
   cancelledAt      DateTime?
   cancelledById    String?
-  cancelledBy      User?        @relation("BillCancelledBy", fields: [cancelledById], references: [id])
+  cancelledBy      User?           @relation("BillCancelledBy", fields: [cancelledById], references: [id])
   cancelReason     String?
   // Khách quay lại Đang làm khi hủy phiếu: để biết sau đó có lên phiếu lại không
   reopenedTicketId String?
-  reopenedTicket   QueueTicket? @relation("BillReopened", fields: [reopenedTicketId], references: [id])
+  reopenedTicket   QueueTicket?    @relation("BillReopened", fields: [reopenedTicketId], references: [id])
 
   cashCloseId String? // đã chốt ca thì không hủy được nữa
   cashClose   CashClose? @relation("CloseBills", fields: [cashCloseId], references: [id])
@@ -480,6 +494,7 @@ model Bill {
   @@unique([branchId, businessDate, number])
   @@index([customerId])
   @@index([cashCloseId])
+  @@index([overtime])
 }
 
 model BillLine {
@@ -506,14 +521,17 @@ model BillLine {
 
 // Ai làm dòng này và được hưởng bao nhiêu
 model BillStaff {
-  id          String    @id @default(cuid())
-  lineId      String
-  line        BillLine  @relation(fields: [lineId], references: [id], onDelete: Cascade)
-  userId      String
-  user        User      @relation(fields: [userId], references: [id])
-  position    Position?
-  ratePercent Int
-  amount      Int
+  id           String    @id @default(cuid())
+  lineId       String
+  line         BillLine  @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User      @relation(fields: [userId], references: [id])
+  position     Position?
+  ratePercent  Int
+  amount       Int
+  // Chỉ ghi ở phiếu cần duyệt ngoài giờ: hai mức để chọn, ratePercent là mức đang hưởng
+  regularRate  Int?
+  overtimeRate Int?
 
   @@unique([lineId, userId])
   @@index([userId])

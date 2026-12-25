@@ -17,6 +17,7 @@ import { POSITION_LABEL } from "@/lib/labels";
 import { shortBranch } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import { editAttendance } from "./actions";
+import { AttendanceTabs } from "./tabs";
 import { CLOCK_STATUS, type ClockRow } from "./types";
 
 const ALL = "all";
@@ -39,9 +40,12 @@ export function AttendanceView({ rows, date, today, grace, branches, unpinned }:
   return (
     <div className="flex flex-col gap-5 p-4 sm:p-6">
       <AutoRefresh />
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Chấm công</h1>
-        <p className="text-muted-foreground">Vào ca trễ quá {grace} phút thì web tự ghi đi muộn.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Chấm công</h1>
+          <p className="text-muted-foreground">Vào ca trễ quá {grace} phút thì web tự ghi đi muộn.</p>
+        </div>
+        <AttendanceTabs active="day" />
       </div>
       <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
       {unpinned.length > 0 && (
@@ -89,6 +93,7 @@ export function AttendanceView({ rows, date, today, grace, branches, unpinned }:
                         {r.outAt && `, ra ${r.outAt}`}
                       </span>
                     )}
+                    {r.earlyMinutes > 0 && <b className="font-medium text-red-700">Về sớm {r.earlyMinutes} phút</b>}
                     {r.late ? <b className="font-medium text-red-700">Đi muộn{r.lateMinutes > 0 && ` ${r.lateMinutes} phút`}</b> : r.lateMinutes > 0 && <span className="text-muted-foreground">Trễ {r.lateMinutes} phút, đã bỏ qua</span>}
                   </p>
                   {r.inMeters !== null && (

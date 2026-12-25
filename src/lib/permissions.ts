@@ -60,6 +60,19 @@ export function canAdjustBills(actor: Pick<Actor, "role">): boolean {
   return actor.role === "ADMIN" || actor.role === "MANAGER";
 }
 
+/** Ai được vào trang duyệt phiếu ngoài giờ */
+export const OVERTIME_ROLES: Role[] = ["ADMIN", "MANAGER"];
+
+/** Phiếu ngoài giờ người này được duyệt: Quản lý chỉ chi nhánh mình, trừ phiếu mình lên hoặc có làm (Admin duyệt) */
+export const overtimeScope = (actor: Pick<Actor, "id" | "role" | "homeBranchId">) =>
+  actor.role === "ADMIN"
+    ? {}
+    : {
+        branchId: actor.role === "MANAGER" && actor.homeBranchId ? actor.homeBranchId : "__none__",
+        createdById: { not: actor.id },
+        lines: { none: { staff: { some: { userId: actor.id } } } },
+      };
+
 /** Ai được đếm tiền chốt ca. Thợ tự lên phiếu thì không tự chốt */
 export const CLOSE_ROLES: Role[] = ["ADMIN", "MANAGER", "CASHIER"];
 

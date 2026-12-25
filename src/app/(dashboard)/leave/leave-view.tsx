@@ -149,7 +149,7 @@ function List({ rows, empty, named, branch, children }: { rows: LeaveRow[]; empt
 
 function Info({ row: r, title, branch }: { row: LeaveRow; title: string; branch?: boolean }) {
   return (
-    <div className="min-w-0 flex-1 basis-56">
+    <div className="min-w-0 flex-1 basis-full md:basis-56">
       <p className="font-medium break-words">
         {title}
         {branch && r.branch && <span className="font-normal text-muted-foreground"> · {shortBranch(r.branch)}</span>}

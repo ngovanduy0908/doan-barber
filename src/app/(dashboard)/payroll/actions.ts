@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { isDate, monthOf, toDb, vnDate } from "@/lib/dates";
+import { isDate, monthBounds, monthOf, toDb, vnDate } from "@/lib/dates";
 import { ENTRY_LABEL, isMonth, monthLabel } from "@/lib/payroll";
 import { fieldErrorsOf, FORM_ERROR, type ActionResult } from "@/lib/validation";
 import { PayEntryType } from "@/generated/prisma/enums";
@@ -102,6 +102,9 @@ export async function lockPayroll(month: string, expectedTotal: number): Promise
   if (!isMonth(month)) return { ok: false, error: "Tháng chưa đúng." };
   if (month >= monthOf(vnDate())) return { ok: false, error: `${monthLabel(month)} chưa hết nên chưa chốt được.` };
   if (await isLocked(month)) return { ok: false, error: `${monthLabel(month)} đã chốt trước đó.` };
+  const { from, to } = monthBounds(month);
+  const waiting = await prisma.bill.count({ where: { overtime: "PENDING", status: "PAID", businessDate: { gte: toDb(from), lte: toDb(to) } } });
+  if (waiting) return { ok: false, error: `Còn ${waiting} phiếu ngoài giờ chờ duyệt. Vào Duyệt ngoài giờ xử lý xong rồi chốt, kẻo thợ bị thiếu tiền.` };
   const slips = await computePayroll(month);
   if (!slips.length) return { ok: false, error: "Tháng này không có ai để tính lương." };
   const missing = slips.filter((s) => s.baseSalary === null);
