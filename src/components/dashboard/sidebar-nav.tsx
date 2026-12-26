@@ -9,6 +9,7 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import type { Role } from "@/generated/prisma/enums";
 import { NAV_GROUPS } from "./nav-config";
@@ -16,6 +17,7 @@ import { NAV_GROUPS } from "./nav-config";
 // Menu bên trái; mục nào giới hạn quyền thì chỉ hiện khi biết người dùng có quyền
 export function SidebarNav({ role }: { role?: Role }) {
   const pathname = usePathname();
+  const { setOpenMobile } = useSidebar();
 
   return NAV_GROUPS.map((group) => {
     const items = group.items.filter((item) => !item.roles || (role && item.roles.includes(role)));
@@ -32,7 +34,7 @@ export function SidebarNav({ role }: { role?: Role }) {
                   isActive={active}
                   tooltip={item.soon ? `${item.title} (sắp có)` : item.title}
                   aria-disabled={item.soon}
-                  render={item.soon ? undefined : <Link href={item.href} />}
+                  render={item.soon ? undefined : <Link href={item.href} onClick={() => setOpenMobile(false)} />}
                   className="data-active:bg-sidebar-primary/15 data-active:text-sidebar-primary data-active:[&_svg]:text-sidebar-primary"
                 >
                   <item.icon />
