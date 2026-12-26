@@ -239,7 +239,7 @@ async function moveStock(tx: Tx, branchId: string, lines: { productId?: string |
     const [row] = await tx.$queryRaw<{ quantity: number }[]>`
       SELECT "quantity" FROM "ProductStock" WHERE "productId" = ${productId} AND "branchId" = ${branchId} FOR UPDATE`;
     const balance = (row?.quantity ?? 0) + sign * quantity;
-    if (balance < 0) throw new UserError(row ? `${name} trong kho chỉ còn ${row.quantity} cái.` : `${name} chưa nhập kho ở chi nhánh này. Vào Sản phẩm & kho để nhập số lượng.`);
+    if (balance < 0) throw new UserError(row ? `${name} trong kho chỉ còn ${row.quantity} cái.` : `${name} chưa nhập kho ở chi nhánh này. Quản lý hoặc Admin nhập số lượng ở trang Sản phẩm & kho.`);
     await tx.productStock.upsert({ where: { productId_branchId: { productId, branchId } }, create: { productId, branchId, quantity: balance }, update: { quantity: balance } });
     await tx.stockMovement.create({ data: { productId, branchId, type: "SALE", change: sign * quantity, balance, note, createdById: userId } });
   }
@@ -362,7 +362,7 @@ export async function closeCash(input: CloseInput): Promise<ActionResult> {
       await tx.bill.updateMany({ where: open, data: { cashCloseId: close.id } });
       return d.countedCash - expectedCash;
     });
-    revalidatePath("/pos", "layout");
+    revalidatePath("/", "layout");
     return { ok: true, message: diff === 0 ? "Đã chốt ca, tiền khớp." : `Đã chốt ca, ${diff > 0 ? "thừa" : "thiếu"} ${vnd.format(Math.abs(diff))}.` };
   } catch (e) {
     if (e instanceof UserError) return { ok: false, error: e.message };

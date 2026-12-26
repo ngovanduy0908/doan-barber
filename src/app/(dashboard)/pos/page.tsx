@@ -9,6 +9,7 @@ import { priceAt } from "@/lib/catalog";
 import { canAdjustBills, CLOSE_ROLES } from "@/lib/permissions";
 import { toDb, vnDate, vnTime } from "@/lib/dates";
 import { getBillingAccess, getRoster } from "@/lib/pos-access";
+import { canServe } from "@/lib/queue";
 import { getShopSetting } from "@/lib/shop-setting";
 import { PosHeader } from "./pos-header";
 import { PosView } from "./pos-view";
@@ -80,7 +81,8 @@ async function PosData({ searchParams }: { searchParams: Search }) {
       key={branch.id}
       header={header}
       branchId={branch.id}
-      selfId={roster.some((p) => p.id === user.id) ? user.id : null}
+      // Thu ngân, lễ tân không được chọn sẵn, kẻo sản phẩm nào cũng tính hoa hồng bán hàng cho họ
+      selfId={roster.some((p) => p.id === user.id && canServe(p.position)) ? user.id : null}
       lockStart={user.role === "STAFF"}
       canDiscount={canAdjustBills(user)}
       roster={roster}

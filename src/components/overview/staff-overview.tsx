@@ -4,8 +4,10 @@ import { CheckIn } from "@/components/attendance/check-in";
 import { News } from "./news";
 import { Card } from "@/components/ui/card";
 import type { CurrentUser } from "@/lib/auth";
-import { toDb, vnDate } from "@/lib/dates";
+import { priceAt } from "@/lib/catalog";
+import { dayMonth, fromDb, toDb, vnDate } from "@/lib/dates";
 import { vnd } from "@/lib/format";
+import { CLOSE_ROLES } from "@/lib/permissions";
 import { planOf, planSelect } from "@/lib/pos-access";
 import { prisma } from "@/lib/prisma";
 import { runsQueue } from "@/lib/queue";
@@ -15,20 +17,31 @@ import { getWorkRules } from "@/lib/work-rules";
 // Thu ngân, thợ: lịch hôm nay, khách đang chờ và bảng giá để tra. Không có doanh thu
 export async function StaffOverview({ user }: { user: CurrentUser }) {
   const today = vnDate();
-  const [rules, row, services] = await Promise.all([
+  const [rules, row] = await Promise.all([
     getWorkRules(),
     prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { homeBranchId: true, ...planSelect(today) } }),
-    prisma.service.findMany({ where: { isActive: true }, orderBy: [{ category: "asc" }, { createdAt: "asc" }] }),
   ]);
   const plan = planOf(row, rules);
-  const [branch, tickets, booked] =
+  // Giá ở chi nhánh làm hôm nay, ngày nghỉ thì theo chi nhánh gốc
+  const priceBranch = (plan?.kind === "WORK" ? plan.branchId : row.homeBranchId) ?? "";
+  const services = await prisma.service.findMany({
+    where: { isActive: true },
+    orderBy: [{ category: "asc" }, { createdAt: "asc" }],
+    include: { branchPrices: { where: { branchId: priceBranch }, select: { branchId: true, price: true } } },
+  });
+  const [branch, tickets, booked, unclosed] =
     plan?.kind === "WORK"
       ? await Promise.all([
           prisma.branch.findUnique({ where: { id: plan.branchId }, select: { name: true } }),
           prisma.queueTicket.findMany({ where: { branchId: plan.branchId, businessDate: toDb(today), status: { in: ["WAITING", "SERVING"] } }, select: { status: true, wantedStaffId: true, staffId: true } }),
           prisma.appointment.findMany({ where: { branchId: plan.branchId, date: toDb(today), status: "BOOKED", ...(!runsQueue(user) && { wantedStaffId: user.id }) }, orderBy: { time: "asc" }, select: { time: true } }),
+          CLOSE_ROLES.includes(user.role)
+            ? prisma.bill.groupBy({ by: ["businessDate"], where: { branchId: plan.branchId, status: "PAID", cashCloseId: null }, orderBy: { businessDate: "asc" }, _count: true })
+            : [],
         ])
-      : [null, [], []];
+      : [null, [], [], []];
+  const oldDays = unclosed.map((u) => fromDb(u.businessDate)).filter((d) => d < today);
+  const unclosedCount = unclosed.reduce((n, u) => n + u._count, 0);
   const all = runsQueue(user);
   const waiting = tickets.filter((t) => t.status === "WAITING" && (all || !t.wantedStaffId || t.wantedStaffId === user.id)).length;
   const serving = tickets.filter((t) => t.status === "SERVING" && (all || t.staffId === user.id)).length;
@@ -63,6 +76,17 @@ export async function StaffOverview({ user }: { user: CurrentUser }) {
             <ChevronRight className="size-4 text-muted-foreground" />
           </Link>
         )}
+        {unclosedCount > 0 && (
+          <Link href="/pos/close" className="flex items-center justify-between gap-3 border-t px-4 py-3 hover:bg-muted/50">
+            <span>
+              <span className="block font-medium">{unclosedCount} phiếu chưa chốt ca</span>
+              <span className={oldDays.length ? "block text-sm font-medium text-red-700" : "block text-sm text-muted-foreground"}>
+                {oldDays.length ? `Có phiếu từ ngày ${oldDays.map(dayMonth).join(", ")}, đếm tiền và chốt sớm` : "Hết ca thì đếm tiền và chốt"}
+              </span>
+            </span>
+            <ChevronRight className="size-4 text-muted-foreground" />
+          </Link>
+        )}
         <Link href="/me" className="flex items-center justify-between gap-3 border-t px-4 py-3 hover:bg-muted/50">
           <span>
             <span className="block font-medium">Lịch & thu nhập</span>
@@ -82,7 +106,7 @@ export async function StaffOverview({ user }: { user: CurrentUser }) {
       <Card className="gap-0 overflow-hidden p-0">
         <div className="border-b px-4 py-3">
           <h2 className="font-semibold">Bảng giá dịch vụ</h2>
-          <p className="text-sm text-muted-foreground">Giá chung cả chuỗi, chưa gồm phụ thu chọn thợ và giá riêng của chi nhánh.</p>
+          <p className="text-sm text-muted-foreground">Giá ở chi nhánh bạn làm hôm nay, chưa gồm phụ thu chọn thợ.</p>
         </div>
         <ul className="divide-y">
           {services.map((s) => (
@@ -92,7 +116,7 @@ export async function StaffOverview({ user }: { user: CurrentUser }) {
               </span>
               <span className="font-medium tabular-nums">
                 {s.isPriceFrom && "từ "}
-                {vnd.format(s.price)}
+                {vnd.format(priceAt(s, priceBranch))}
               </span>
             </li>
           ))}
