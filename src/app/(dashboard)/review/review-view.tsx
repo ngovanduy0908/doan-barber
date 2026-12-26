@@ -19,6 +19,7 @@ const KINDS = [
   { value: "CANCEL", label: "Phiếu bị hủy" },
   { value: "DISCOUNT", label: "Giảm giá nhiều" },
   { value: "GAP", label: "Chốt ca lệch tiền" },
+  { value: "RECOUNT", label: "Đếm lại mới khớp" },
   { value: "EXPENSE", label: "Chi tiền từ quầy" },
 ];
 
@@ -70,7 +71,7 @@ export function ReviewView({ items, discounts, month, isCurrent, branches }: Pro
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Cần xem lại</h1>
           <p className="text-muted-foreground">
-            Phiếu bị hủy, giảm giá từ {BIG_DISCOUNT.percent}% hoặc {vnd.format(BIG_DISCOUNT.amount)}, ca chốt lệch tiền và tiền chi từ quầy. Chỉ Admin thấy trang này.
+            Phiếu bị hủy, giảm giá từ {BIG_DISCOUNT.percent}% hoặc {vnd.format(BIG_DISCOUNT.amount)}, ca chốt lệch tiền hoặc đếm lại mới khớp, và tiền chi từ quầy. Chỉ Admin thấy trang này.
           </p>
         </div>
         <div className="flex w-full items-center gap-1 sm:w-auto">

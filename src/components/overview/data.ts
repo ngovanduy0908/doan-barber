@@ -4,8 +4,9 @@ import type { CurrentUser } from "@/lib/auth";
 import { totalsOf } from "@/app/(dashboard)/reports/data";
 import { LATE_AFTER, toMinutes } from "@/lib/appointments";
 import { addDays, fromDb, toDb, vnDate, vnDateTime, vnTime } from "@/lib/dates";
+import { billCode } from "@/lib/billing";
 import { decidable, overtimeScope } from "@/lib/permissions";
-import { planOf, planSelect } from "@/lib/pos-access";
+import { CANCEL_PENDING, planOf, planSelect } from "@/lib/pos-access";
 import { previousRange } from "@/lib/report-range";
 import { getWorkRules } from "@/lib/work-rules";
 
@@ -25,7 +26,7 @@ export async function getOverview(user: CurrentUser) {
   const span = { gte: toDb(today), lte: toDb(addDays(today, 7)) };
   const [weekAhead, offAhead] = [{ workDate: span }, { offDate: span }];
 
-  const [rules, branches, totals, before, bills, open, tickets, users, stocks, booked, leaves, lates, clocked, overtime] = await Promise.all([
+  const [rules, branches, totals, before, bills, open, tickets, users, stocks, booked, leaves, lates, clocked, overtime, wrong] = await Promise.all([
     getWorkRules(),
     prisma.branch.findMany({ where: isAdmin ? {} : { id: mine }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, isActive: true } }),
     totalsOf({ range, branchId }),
@@ -53,6 +54,11 @@ export async function getOverview(user: CurrentUser) {
     prisma.payEntry.findMany({ where: { type: "LATE", date: toDb(today) }, select: { userId: true } }),
     prisma.attendance.findMany({ where: { date: toDb(today) }, select: { userId: true, branchId: true, inAt: true } }),
     prisma.bill.count({ where: { ...overtimeScope(user), overtime: "PENDING", status: "PAID" } }),
+    prisma.bill.findMany({
+      where: { ...inBranch, ...CANCEL_PENDING, status: "PAID" },
+      orderBy: { cancelAskedAt: "asc" },
+      select: { id: true, number: true, businessDate: true, branchId: true, cancelAskReason: true, cancelAskedBy: { select: { fullName: true } } },
+    }),
   ]);
 
   const people = users.map((u) => ({ ...u, plan: planOf(u, rules) }));
@@ -126,6 +132,7 @@ export async function getOverview(user: CurrentUser) {
       .filter((b) => b.isActive || b.bills > 0 || b.oldOpen.length > 0),
     leaves,
     overtime,
+    wrong: wrong.map((b) => ({ id: b.id, branchId: b.branchId, date: fromDb(b.businessDate), code: billCode(fromDb(b.businessDate), b.number), by: b.cancelAskedBy?.fullName ?? "", reason: b.cancelAskReason ?? "" })),
     /** Người làm ở chi nhánh của Quản lý hôm nay, để ghi đi muộn */
     working: isAdmin
       ? []

@@ -18,19 +18,19 @@ import { formatPhone, vnd } from "@/lib/format";
 import { shortBranch } from "@/lib/schedule";
 import { plainText } from "@/lib/text";
 import { cn } from "@/lib/utils";
-import { cancelBill } from "../actions";
+import { askCancel, cancelBill, refuseCancel } from "../actions";
 import type { BillRow } from "../types";
 
-type Props = { header: React.ReactNode; bills: BillRow[]; date: string; today: string; branchQuery: string; showBranch: boolean; ownOnly: boolean };
+type Props = { header: React.ReactNode; bills: BillRow[]; date: string; today: string; branchQuery: string; showBranch: boolean; ownOnly: boolean; /** Mở sẵn phiếu này */ wanted: string | null; /** Thu ngân không thấy tổng tiền, để đếm quầy cho thật */ seesTotals: boolean };
 
 const sum = (bills: BillRow[], pick: (b: BillRow) => number) => bills.reduce((n, b) => n + pick(b), 0);
 const staffOf = (b: BillRow) => [...new Set(b.lines.flatMap((l) => l.staff.map((s) => s.name)))].join(", ");
 const time = (iso: string) => vnTime(new Date(iso));
 
-export function BillsView({ header, bills, date, today, branchQuery, showBranch, ownOnly }: Props) {
+export function BillsView({ header, bills, date, today, branchQuery, showBranch, ownOnly, wanted, seesTotals }: Props) {
   const router = useRouter();
   const [q, setQ] = useState("");
-  const [open, setOpen] = useState<BillRow | null>(null);
+  const [open, setOpen] = useState<BillRow | null>(() => bills.find((b) => b.id === wanted) ?? null);
   const [notice, setNotice] = useState<Notice>(null);
 
   const text = plainText(q);
@@ -43,11 +43,16 @@ export function BillsView({ header, bills, date, today, branchQuery, showBranch,
         { label: "Phiếu của bạn", value: String(paid.length) },
         { label: "Hoa hồng của bạn", value: vnd.format(sum(paid, (b) => b.lines.flatMap((l) => l.staff).reduce((n, s) => n + (s.commission ?? 0), 0))) },
       ]
-    : [
-        { label: "Số phiếu", value: String(paid.length) },
-        { label: "Doanh thu", value: vnd.format(sum(paid, (b) => b.total)) },
-        { label: "Tiền mặt", value: vnd.format(sum(paid, (b) => (b.paymentMethod === "CASH" ? b.total : 0))) },
-        { label: "Chuyển khoản", value: vnd.format(sum(paid, (b) => (b.paymentMethod === "TRANSFER" ? b.total : 0))), note: sum(paid, (b) => b.tip) ? `chưa gồm ${vnd.format(sum(paid, (b) => b.tip))} tip` : undefined },
+    : !seesTotals
+      ? [
+          { label: "Số phiếu", value: String(paid.length) },
+          { label: "Đã hủy", value: String(bills.length - paid.length) },
+        ]
+      : [
+          { label: "Số phiếu", value: String(paid.length) },
+          { label: "Doanh thu", value: vnd.format(sum(paid, (b) => b.total)) },
+          { label: "Tiền mặt", value: vnd.format(sum(paid, (b) => (b.paymentMethod === "CASH" ? b.total : 0))) },
+          { label: "Chuyển khoản", value: vnd.format(sum(paid, (b) => (b.paymentMethod === "TRANSFER" ? b.total : 0))), note: sum(paid, (b) => b.tip) ? `chưa gồm ${vnd.format(sum(paid, (b) => b.tip))} tip` : undefined },
       ];
   const go = (d: string) => router.push(`/pos/bills?date=${d}${branchQuery}`);
 
@@ -55,7 +60,7 @@ export function BillsView({ header, bills, date, today, branchQuery, showBranch,
     <div className="flex flex-col gap-4 p-4 sm:p-6 fit:h-[calc(100svh-3.5rem)]">
       {header}
       <NoticeBanner notice={notice} onClose={() => setNotice(null)} />
-      <dl className={cn("grid shrink-0 grid-cols-2 gap-3", !ownOnly && "lg:grid-cols-4")}>
+      <dl className={cn("grid shrink-0 grid-cols-2 gap-3", tiles.length > 2 && "lg:grid-cols-4")}>
         {tiles.map((t) => (
           <div key={t.label} className="rounded-xl border bg-card px-4 py-3 shadow-xs">
             <dt className="text-sm text-muted-foreground">{t.label}</dt>
@@ -103,6 +108,7 @@ export function BillsView({ header, bills, date, today, branchQuery, showBranch,
                       <p className="text-xs text-muted-foreground">{b.status === "CANCELLED" ? <span className="font-medium text-red-700">Đã hủy</span> : PAYMENT_LABEL[b.paymentMethod]}</p>
                       {ownOnly && b.status === "PAID" && b.mine !== null && <p className="text-xs font-medium text-emerald-800 tabular-nums">Bạn được {vnd.format(b.mine)}</p>}
                       {b.status === "PAID" && b.overtime === "PENDING" && <p className="text-xs font-medium text-amber-800">Chờ duyệt ngoài giờ</p>}
+                      {b.status === "PAID" && b.ask && b.ask.refused === null && <p className="text-xs font-medium text-red-700">Báo sai, chờ xử lý</p>}
                     </div>
                   </button>
                 </li>
@@ -114,12 +120,12 @@ export function BillsView({ header, bills, date, today, branchQuery, showBranch,
       </Card>
 
       <Sheet open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
-        <SheetContent className="w-full gap-0 p-0 data-[side=right]:sm:max-w-lg">
+        <SheetContent className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
           {open && (
             <BillDetail
               key={open.id}
               bill={open}
-              onCancelled={(message) => {
+              onDone={(message) => {
                 setOpen(null);
                 setNotice({ tone: "success", text: message });
               }}
@@ -131,16 +137,30 @@ export function BillsView({ header, bills, date, today, branchQuery, showBranch,
   );
 }
 
-function BillDetail({ bill: b, onCancelled }: { bill: BillRow; onCancelled: (message: string) => void }) {
-  const [asking, setAsking] = useState(false);
+const STEPS = {
+  cancel: { label: "Lý do hủy phiếu", hint: "Phiếu vẫn được giữ trong danh sách, sản phẩm được trả lại kho.", button: "Xác nhận hủy phiếu", run: cancelBill },
+  refuse: { label: "Lý do không hủy", hint: "Người báo sẽ đọc được.", button: "Giữ phiếu", run: refuseCancel },
+  ask: { label: "Sai ở đâu", hint: "Ví dụ: khách trả tiền mặt nhưng bấm nhầm chuyển khoản. Quản lý xem rồi hủy.", button: "Gửi quản lý", run: askCancel },
+};
+
+function BillDetail({ bill: b, onDone }: { bill: BillRow; onDone: (message: string) => void }) {
+  const [asking, setAsking] = useState<keyof typeof STEPS | null>(null);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const cancel = () =>
+  const waiting = b.status === "PAID" && b.ask?.refused === null;
+  const step = asking && STEPS[asking];
+  const start = (kind: keyof typeof STEPS) => {
+    setError(null);
+    setReason(kind === "cancel" && waiting ? b.ask!.reason : "");
+    setAsking(kind);
+  };
+  const send = () =>
+    step &&
     startTransition(async () => {
-      const r = await cancelBill(b.id, reason);
-      if (r.ok) onCancelled(r.message);
+      const r = await step.run(b.id, reason);
+      if (r.ok) onDone(r.message);
       else setError(r.error);
     });
 
@@ -164,6 +184,14 @@ function BillDetail({ bill: b, onCancelled }: { bill: BillRow; onCancelled: (mes
           <p className="rounded-lg border border-red-300 bg-red-50 p-3 text-red-900">
             <b>Đã hủy</b> bởi {b.cancelledBy}. Lý do: {b.cancelReason}
           </p>
+        )}
+        {b.status === "PAID" && b.ask && (
+          <div className={cn("rounded-lg border p-3", waiting ? "border-amber-300 bg-amber-50 text-amber-900" : "bg-muted")}>
+            <p>
+              <b>{b.ask.by} báo phiếu sai:</b> {b.ask.reason}
+            </p>
+            <p className="mt-1">{waiting ? "Đang chờ quản lý hoặc Admin xử lý." : `Không hủy: ${b.ask.refused}`}</p>
+          </div>
         )}
         <ul className="divide-y rounded-lg border">
           {b.lines.map((l) => (
@@ -195,8 +223,8 @@ function BillDetail({ bill: b, onCancelled }: { bill: BillRow; onCancelled: (mes
             <Row key={label} label={label} value={value} />
           ))}
         </dl>
-        {asking && (
-          <FormField label="Lý do hủy phiếu" htmlFor="reason" hint="Phiếu vẫn được giữ trong danh sách, sản phẩm được trả lại kho.">
+        {step && (
+          <FormField label={step.label} htmlFor="reason" hint={step.hint}>
             <Input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} className="h-9" autoFocus />
           </FormField>
         )}
@@ -206,21 +234,31 @@ function BillDetail({ bill: b, onCancelled }: { bill: BillRow; onCancelled: (mes
           </p>
         )}
       </div>
-      <div className="flex justify-end gap-2 border-t bg-muted/30 p-4">
-        {asking ? (
+      <div className="flex flex-wrap justify-end gap-2 border-t bg-muted/30 p-4">
+        {step ? (
           <>
-            <Button variant="outline" disabled={pending} onClick={() => setAsking(false)}>
-              Không hủy
+            <Button variant="outline" disabled={pending} onClick={() => setAsking(null)}>
+              Quay lại
             </Button>
-            <Button variant="destructive" disabled={pending} onClick={cancel}>
-              {pending && <Loader2 className="size-4 animate-spin" />} Xác nhận hủy phiếu
+            <Button variant={asking === "cancel" ? "destructive" : "default"} disabled={pending} onClick={send}>
+              {pending && <Loader2 className="size-4 animate-spin" />} {step.button}
             </Button>
           </>
         ) : (
           <>
             {b.canCancel && (
-              <Button variant="outline" onClick={() => setAsking(true)}>
+              <Button variant="outline" onClick={() => start("cancel")}>
                 Hủy phiếu
+              </Button>
+            )}
+            {b.canCancel && waiting && (
+              <Button variant="outline" onClick={() => start("refuse")}>
+                Giữ phiếu
+              </Button>
+            )}
+            {b.canAsk && (
+              <Button variant="outline" onClick={() => start("ask")}>
+                Báo phiếu sai
               </Button>
             )}
             <Button nativeButton={false} render={<Link href={`/receipt/${b.id}?print=1`} target="_blank" prefetch={false} />}>

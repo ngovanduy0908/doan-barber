@@ -84,6 +84,13 @@ export async function getBillingAccess(user: CurrentUser): Promise<Access> {
   return blocked ? { branches: [], reason: `${blocked.name} đang để thu ngân hoặc quản lý lên phiếu. Từ ${from} bạn tự lên phiếu được.` } : access;
 }
 
+/** Phiếu bị báo sai, chưa ai xử lý */
+export const CANCEL_PENDING = { cancelAskedAt: { not: null }, cancelRefusedAt: null };
+
+/** Phiếu người này được báo sai: thu ngân thì phiếu ở chi nhánh đang làm, thợ thì phiếu mình lên. Quản lý, Admin hủy thẳng */
+export const askCancelScope = (user: { id: string; role: Role }, branches: { id: string }[]) =>
+  user.role === "CASHIER" ? { branchId: { in: branches.map((b) => b.id) } } : { createdById: user.role === "STAFF" ? user.id : "__none__" };
+
 /** Lọc phiếu người này được xem. Thợ chỉ thấy phiếu mình lên hoặc mình có làm */
 export function billScope(user: { id: string; role: Role; homeBranchId: string | null }, branches: { id: string }[]) {
   if (user.role === "ADMIN") return {};

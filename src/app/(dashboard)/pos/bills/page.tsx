@@ -7,7 +7,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { billCode } from "@/lib/billing";
 import { fromDb, isDate, toDb, vnDate } from "@/lib/dates";
 import { canAdjustBills, canUseBranch, CLOSE_ROLES } from "@/lib/permissions";
-import { billScope, getBillingAccess } from "@/lib/pos-access";
+import { askCancelScope, billScope, getBillingAccess } from "@/lib/pos-access";
 import { PosHeader } from "../pos-header";
 import type { BillRow } from "../types";
 import { BillsView } from "./bills-view";
@@ -40,12 +40,15 @@ async function BillsData({ searchParams }: { searchParams: Search }) {
       customer: { select: { fullName: true, phone: true } },
       createdBy: { select: { fullName: true } },
       cancelledBy: { select: { fullName: true } },
+      cancelAskedBy: { select: { fullName: true } },
       tipUser: { select: { fullName: true } },
       lines: { orderBy: { sort: "asc" }, include: { staff: { include: { user: { select: { fullName: true } } } } } },
     },
   });
 
   const seesPay = canAdjustBills(user); // hoa hồng của người khác: chỉ Quản lý, Admin
+  const askable = askCancelScope(user, branches);
+  const mayAsk = (b: { branchId: string; createdById: string }) => (askable.branchId ? askable.branchId.in.includes(b.branchId) : askable.createdById === b.createdById);
   const rows = bills.map<BillRow>((b) => ({
     id: b.id,
     code: billCode(fromDb(b.businessDate), b.number),
@@ -68,6 +71,8 @@ async function BillsData({ searchParams }: { searchParams: Search }) {
     cancelledBy: b.cancelledBy?.fullName ?? null,
     cancelReason: b.cancelReason,
     canCancel: b.status === "PAID" && !b.cashCloseId && seesPay && canUseBranch(user, b.branchId),
+    canAsk: b.status === "PAID" && !b.cashCloseId && (!b.cancelAskedAt || !!b.cancelRefusedAt) && mayAsk(b),
+    ask: b.cancelAskedAt && { by: b.cancelAskedBy?.fullName ?? "", reason: b.cancelAskReason ?? "", refused: b.cancelRefusedAt && (b.cancelRefusedNote ?? "") },
     overtime: b.overtime,
     overtimeNote: b.overtimeNote,
     mine: b.lines.flatMap((l) => l.staff).reduce<number | null>((n, s) => (s.userId === user.id ? (n ?? 0) + s.amount : n), null),
@@ -84,7 +89,9 @@ async function BillsData({ searchParams }: { searchParams: Search }) {
 
   return (
     <BillsView
-      key={`${date}-${branch?.id}`}
+      key={`${date}-${branch?.id}-${sp.bill}`}
+      wanted={typeof sp.bill === "string" ? sp.bill : null}
+      seesTotals={seesPay}
       header={
         <PosHeader
           canClose={CLOSE_ROLES.includes(user.role)}

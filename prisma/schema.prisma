@@ -95,6 +95,7 @@ model Branch {
   customers      Customer[]
   bills          Bill[]
   cashCloses     CashClose[]
+  cashCounts     CashCount[]
   queueTickets   QueueTicket[]
   appointments   Appointment[]
   attendances    Attendance[]
@@ -133,6 +134,9 @@ model User {
   decidedLeaves       LeaveRequest[]  @relation("LeaveDecidedBy")
   createdBills        Bill[]          @relation("BillCreatedBy")
   cancelledBills      Bill[]          @relation("BillCancelledBy")
+  askedCancels        Bill[]          @relation("BillCancelAskedBy")
+  refusedCancels      Bill[]          @relation("BillCancelRefusedBy")
+  cashCounts          CashCount[]
   overtimeDecisions   Bill[]          @relation("BillOvertimeBy")
   tips                Bill[]          @relation("BillTipStaff")
   billWork            BillStaff[]
@@ -465,25 +469,34 @@ model Bill {
   tipUser        User?         @relation("BillTipStaff", fields: [tipUserId], references: [id])
 
   // Giờ bắt đầu làm: từ ShopSetting.afterHoursFrom trở đi thì dịch vụ hưởng mức ngoài giờ
-  startedAt        DateTime
-  afterHours       Boolean         @default(false) // đang hưởng mức ngoài giờ
+  startedAt         DateTime
+  afterHours        Boolean         @default(false) // đang hưởng mức ngoài giờ
   // Người lên phiếu tự khai giờ và cũng hưởng hoa hồng: phải có người duyệt mới lên mức ngoài giờ. Trống = không cần duyệt
-  overtime         OvertimeStatus?
-  overtimeById     String?
-  overtimeBy       User?           @relation("BillOvertimeBy", fields: [overtimeById], references: [id])
-  overtimeAt       DateTime?
-  overtimeNote     String?
-  note             String?
-  createdAt        DateTime        @default(now())
-  createdById      String
-  createdBy        User            @relation("BillCreatedBy", fields: [createdById], references: [id])
-  cancelledAt      DateTime?
-  cancelledById    String?
-  cancelledBy      User?           @relation("BillCancelledBy", fields: [cancelledById], references: [id])
-  cancelReason     String?
+  overtime          OvertimeStatus?
+  overtimeById      String?
+  overtimeBy        User?           @relation("BillOvertimeBy", fields: [overtimeById], references: [id])
+  overtimeAt        DateTime?
+  overtimeNote      String?
+  note              String?
+  createdAt         DateTime        @default(now())
+  createdById       String
+  createdBy         User            @relation("BillCreatedBy", fields: [createdById], references: [id])
+  cancelledAt       DateTime?
+  cancelledById     String?
+  cancelledBy       User?           @relation("BillCancelledBy", fields: [cancelledById], references: [id])
+  cancelReason      String?
+  // Thu ngân, thợ báo phiếu sai để Quản lý hủy. Đang chờ = có cancelAskedAt, chưa có cancelRefusedAt, phiếu chưa hủy
+  cancelAskedAt     DateTime?
+  cancelAskedById   String?
+  cancelAskedBy     User?           @relation("BillCancelAskedBy", fields: [cancelAskedById], references: [id])
+  cancelAskReason   String?
+  cancelRefusedAt   DateTime?
+  cancelRefusedById String?
+  cancelRefusedBy   User?           @relation("BillCancelRefusedBy", fields: [cancelRefusedById], references: [id])
+  cancelRefusedNote String?
   // Khách quay lại Đang làm khi hủy phiếu: để biết sau đó có lên phiếu lại không
-  reopenedTicketId String?
-  reopenedTicket   QueueTicket?    @relation("BillReopened", fields: [reopenedTicketId], references: [id])
+  reopenedTicketId  String?
+  reopenedTicket    QueueTicket?    @relation("BillReopened", fields: [reopenedTicketId], references: [id])
 
   cashCloseId String? // đã chốt ca thì không hủy được nữa
   cashClose   CashClose? @relation("CloseBills", fields: [cashCloseId], references: [id])
@@ -497,6 +510,7 @@ model Bill {
   @@index([customerId])
   @@index([cashCloseId])
   @@index([overtime])
+  @@index([cancelAskedAt])
 }
 
 model BillLine {
@@ -556,10 +570,27 @@ model CashClose {
   leftInDrawer Int // để lại cho ca sau
   note         String?
 
-  bills Bill[] @relation("CloseBills")
-  tips  Bill[] @relation("CloseTips")
+  bills  Bill[]      @relation("CloseBills")
+  tips   Bill[]      @relation("CloseTips")
+  counts CashCount[]
 
   @@index([branchId, closedAt])
+}
+
+// Mỗi lần bấm Kiểm tra khi chốt ca: người đếm nhập trước, web mới cho biết quầy phải có bao nhiêu
+model CashCount {
+  id       String     @id @default(cuid())
+  branchId String
+  branch   Branch     @relation(fields: [branchId], references: [id])
+  userId   String
+  user     User       @relation(fields: [userId], references: [id])
+  at       DateTime   @default(now())
+  counted  Int
+  expected Int
+  closeId  String? // lần chốt ca sau đó; trống = chưa chốt
+  close    CashClose? @relation(fields: [closeId], references: [id])
+
+  @@index([branchId, closeId])
 }
 
 // Cài đặt chung: chỉ một dòng id = 1

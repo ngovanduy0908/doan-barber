@@ -22,6 +22,7 @@ export async function ManagerOverview({ user }: { user: CurrentUser }) {
   const isAdmin = user.role === "ADMIN";
 
   const requests = [
+    ...o.wrong.map((b) => ({ key: `wrong-${b.id}`, href: `/pos/bills?date=${b.date}&branch=${b.branchId}&bill=${b.id}`, title: `${b.by} báo phiếu ${b.code} sai`, detail: b.reason })),
     ...(o.leaves ? [{ key: "leave", href: "/leave", title: `${o.leaves} đơn xin nghỉ chờ duyệt`, detail: "Bấm để xem và duyệt" }] : []),
     ...(o.overtime ? [{ key: "overtime", href: "/overtime", title: `${o.overtime} phiếu ngoài giờ chờ duyệt`, detail: "Thợ tự khai giờ làm, duyệt thì mới hưởng mức ngoài giờ" }] : []),
   ];

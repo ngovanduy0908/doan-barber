@@ -35,7 +35,7 @@ export async function getNews(user: CurrentUser): Promise<NewsItem[]> {
   // Việc do chính mình làm thì không cần báo
   const byOther = { NOT: { createdById: user.id } };
 
-  const [leaves, bills, shifts, off, approved] = await Promise.all([
+  const [leaves, bills, shifts, off, approved, wrong] = await Promise.all([
     prisma.leaveRequest.findMany({ where: { userId: user.id, status: { in: ["APPROVED", "REJECTED"] }, decidedAt: after } }),
     prisma.bill.findMany({
       where: { status: "PAID", overtime: { in: ["APPROVED", "REJECTED"] }, overtimeAt: after, NOT: { overtimeById: user.id }, lines: { some: { staff: { some: { userId: user.id, overtimeRate: { not: null } } } } } },
@@ -45,6 +45,10 @@ export async function getNews(user: CurrentUser): Promise<NewsItem[]> {
     prisma.dayOff.findMany({ where: { userId: user.id, offDate: { gte: today }, createdAt: after, ...byOther } }),
     // Ngày nghỉ theo đơn đã duyệt thì tin về đơn đã nói rồi
     prisma.leaveRequest.findMany({ where: { userId: user.id, status: "APPROVED", toDate: { gte: today } }, select: { fromDate: true, toDate: true } }),
+    prisma.bill.findMany({
+      where: { cancelAskedById: user.id, OR: [{ status: "CANCELLED", cancelledAt: after, NOT: { cancelledById: user.id } }, { status: "PAID", cancelRefusedAt: after }] },
+      select: { id: true, number: true, businessDate: true, status: true, cancelledAt: true, cancelRefusedAt: true, cancelRefusedNote: true },
+    }),
   ]);
   const asked = new Set(approved.flatMap((r) => dateRange(fromDb(r.fromDate), fromDb(r.toDate))));
 
@@ -68,6 +72,18 @@ export async function getNews(user: CurrentUser): Promise<NewsItem[]> {
         detail: [`Bạn được ${vnd.format(mine)}`, !ok && b.overtimeNote].filter(Boolean).join(". Lý do: "),
         href: `/me/commission?month=${monthOf(date)}`,
         at: b.overtimeAt!,
+      };
+    }),
+    ...wrong.map((b) => {
+      const date = fromDb(b.businessDate);
+      const cancelled = b.status === "CANCELLED";
+      return {
+        key: `wrong-${b.id}`,
+        tone: cancelled ? ("good" as const) : ("bad" as const),
+        title: `${cancelled ? "Đã hủy" : "Không hủy"} phiếu ${billCode(date, b.number)} bạn báo sai`,
+        detail: cancelled ? "Chưa lên lại phiếu đúng thì lên ngay" : b.cancelRefusedNote,
+        href: `/pos/bills?date=${date}&bill=${b.id}`,
+        at: (cancelled ? b.cancelledAt : b.cancelRefusedAt)!,
       };
     }),
     ...groupDays(

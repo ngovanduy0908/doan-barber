@@ -11,7 +11,7 @@ import { fromDb, monthOf, toDb, vnDate, vnDateTime, vnTime } from "@/lib/dates";
 import { vnd } from "@/lib/format";
 import { canAdjustBills, canUseBranch, CLOSE_ROLES } from "@/lib/permissions";
 import { normalizePhone } from "@/lib/phone";
-import { getBillingAccess, getRoster } from "@/lib/pos-access";
+import { askCancelScope, CANCEL_PENDING, getBillingAccess, getRoster } from "@/lib/pos-access";
 import { getShopSetting } from "@/lib/shop-setting";
 import { plainText } from "@/lib/text";
 import { fieldErrorsOf, FORM_ERROR, type ActionResult } from "@/lib/validation";
@@ -285,6 +285,39 @@ export async function cancelBill(id: string, reason: string): Promise<ActionResu
   }
 }
 
+/** Thu ngân, thợ báo phiếu lên sai. Quản lý hoặc Admin xem rồi mới hủy */
+export async function askCancel(id: string, reason: string): Promise<ActionResult> {
+  const user = await getCurrentUser();
+  const why = z.string().trim().min(3, "Ghi phiếu sai ở đâu").max(200, "Lý do quá dài").safeParse(reason);
+  if (!why.success) return { ok: false, error: why.error.issues[0].message };
+  const scope = askCancelScope(user, (await getBillingAccess(user)).branches);
+  const bill = await prisma.bill.findFirst({ where: { id, ...scope }, select: { branchId: true } });
+  if (!bill) return { ok: false, error: "Bạn không báo sai phiếu này được." };
+  // Khóa chi nhánh để không chen vào lúc đang chốt ca
+  const { count } = await prisma.$transaction(async (tx) => {
+    await lockBranch(tx, bill.branchId);
+    return tx.bill.updateMany({
+      where: { id, status: "PAID", cashCloseId: null, OR: [{ cancelAskedAt: null }, { cancelRefusedAt: { not: null } }] },
+      data: { cancelAskedAt: new Date(), cancelAskedById: user.id, cancelAskReason: why.data, cancelRefusedAt: null, cancelRefusedById: null, cancelRefusedNote: null },
+    });
+  });
+  if (!count) return { ok: false, error: "Phiếu này đã chốt ca, đã hủy, hoặc có người báo rồi. Tải lại trang để xem." };
+  revalidatePath("/", "layout");
+  return { ok: true, message: "Đã báo quản lý. Lên lại phiếu đúng ngay cũng được, có kết quả thì web báo ở Tổng quan." };
+}
+
+export async function refuseCancel(id: string, note: string): Promise<ActionResult> {
+  const user = await getCurrentUser();
+  const why = z.string().trim().min(3, "Ghi lý do không hủy").max(200, "Lý do quá dài").safeParse(note);
+  if (!why.success) return { ok: false, error: why.error.issues[0].message };
+  const bill = await prisma.bill.findUnique({ where: { id }, select: { branchId: true } });
+  if (!bill || !canAdjustBills(user) || !canUseBranch(user, bill.branchId)) return { ok: false, error: "Chỉ Quản lý chi nhánh hoặc Admin xử lý được." };
+  const { count } = await prisma.bill.updateMany({ where: { id, status: "PAID", ...CANCEL_PENDING }, data: { cancelRefusedAt: new Date(), cancelRefusedById: user.id, cancelRefusedNote: why.data } });
+  if (!count) return { ok: false, error: "Phiếu này vừa được người khác xử lý. Tải lại trang để xem." };
+  revalidatePath("/", "layout");
+  return { ok: true, message: "Đã giữ phiếu và báo lại cho người gửi." };
+}
+
 /** Gõ đủ số điện thoại thì hiện khách quen: lần trước làm gì, ai làm */
 export async function lookupCustomer(input: string): Promise<CustomerHint | null> {
   const user = await getCurrentUser();
@@ -312,46 +345,90 @@ export async function lookupCustomer(input: string): Promise<CustomerHint | null
 
 // ───────────────────────── Chốt ca ─────────────────────────
 
-const closeSchema = z.object({
+const countSchema = z.object({
   branchId: z.string(),
   openingCash: money,
   expense: money,
   countedCash: money,
   leftInDrawer: money,
-  note: text(300),
   tipUserIds: z.array(z.string()).max(200),
-  /** Số phải có mà màn hình đang hiện: có phiếu mới chen vào thì bắt xem lại */
+});
+const closeSchema = countSchema.extend({
+  note: text(300),
+  /** Số phải có mà lần Kiểm tra vừa báo: có phiếu mới chen vào thì bắt đếm lại */
   expectedCash: z.number().int(),
 });
+export type CountInput = z.input<typeof countSchema>;
 export type CloseInput = z.input<typeof closeSchema>;
+export type CountResult = { ok: true; openingCash: number; cashIn: number; tipPaid: number; expense: number; transferIn: number; expectedCash: number } | { ok: false; error: string; fieldErrors?: Record<string, string> };
+
+async function closeError(d: z.output<typeof countSchema>): Promise<{ ok: false; error: string; fieldErrors?: Record<string, string> } | null> {
+  const user = await getCurrentUser();
+  const access = await getBillingAccess(user);
+  if (!CLOSE_ROLES.includes(user.role) || !access.branches.some((b) => b.id === d.branchId)) return { ok: false, error: "Bạn không chốt ca được ở chi nhánh này." };
+  if (d.leftInDrawer > d.countedCash) return { ok: false, error: FORM_ERROR, fieldErrors: { leftInDrawer: "Không thể để lại nhiều hơn số đếm được" } };
+  return null;
+}
+
+/** Tiền quầy phải có, tính từ lần chốt trước. Gọi sau lockBranch */
+async function drawerOf(tx: Tx, d: z.output<typeof countSchema>) {
+  const last = await tx.cashClose.findFirst({ where: { branchId: d.branchId }, orderBy: { closedAt: "desc" }, select: { leftInDrawer: true } });
+  const openingCash = last?.leftInDrawer ?? d.openingCash;
+  const open = { branchId: d.branchId, cashCloseId: null, status: "PAID" as const };
+  const owed = { branchId: d.branchId, status: "PAID" as const, tip: { gt: 0 }, tipCloseId: null, tipUserId: { in: d.tipUserIds } };
+  const asked = await tx.bill.count({ where: { ...open, ...CANCEL_PENDING } });
+  if (asked) throw new UserError(`Còn ${asked} phiếu báo sai chờ quản lý xử lý. Chốt rồi thì không hủy được nữa, nên nhờ quản lý xử lý trước.`);
+  const count = await tx.bill.count({ where: open });
+  const sums = await tx.bill.groupBy({ by: ["paymentMethod"], where: open, _sum: { total: true, tip: true } });
+  const tips = await tx.bill.aggregate({ where: owed, _sum: { tip: true } });
+  const transfer = sums.find((s) => s.paymentMethod === "TRANSFER")?._sum;
+  const cashIn = sums.find((s) => s.paymentMethod === "CASH")?._sum.total ?? 0;
+  const tipPaid = tips._sum.tip ?? 0;
+  const expectedCash = openingCash + cashIn - tipPaid - d.expense;
+  if (!count && !tipPaid && !d.expense) throw new UserError("Chưa có phiếu nào từ lần chốt trước.");
+  if (expectedCash < 0) throw new UserError("Quầy không đủ tiền mặt để trả hết tip và khoản chi. Bỏ chọn bớt tip, phần còn lại trả lần sau.");
+  return { open, owed, openingCash, cashIn, tipPaid, expectedCash, transferIn: (transfer?.total ?? 0) + (transfer?.tip ?? 0) };
+}
+
+/** Đếm xong mới cho biết quầy phải có bao nhiêu. Lần đếm nào cũng được ghi lại */
+export async function checkCash(input: CountInput): Promise<CountResult> {
+  const user = await getCurrentUser();
+  const parsed = countSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: FORM_ERROR, fieldErrors: fieldErrorsOf(parsed.error) };
+  const d = parsed.data;
+  const bad = await closeError(d);
+  if (bad) return bad;
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await lockBranch(tx, d.branchId);
+      const { openingCash, cashIn, tipPaid, expectedCash, transferIn } = await drawerOf(tx, d);
+      const last = await tx.cashCount.findFirst({ where: { branchId: d.branchId, closeId: null }, orderBy: { at: "desc" } });
+      if (!last || last.userId !== user.id || last.counted !== d.countedCash || last.expected !== expectedCash) {
+        await tx.cashCount.create({ data: { branchId: d.branchId, userId: user.id, counted: d.countedCash, expected: expectedCash } });
+      }
+      return { ok: true as const, openingCash, cashIn, tipPaid, expense: d.expense, transferIn, expectedCash };
+    });
+  } catch (e) {
+    if (e instanceof UserError) return { ok: false, error: e.message };
+    throw e;
+  }
+}
 
 export async function closeCash(input: CloseInput): Promise<ActionResult> {
   const user = await getCurrentUser();
   const parsed = closeSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: FORM_ERROR, fieldErrors: fieldErrorsOf(parsed.error) };
   const d = parsed.data;
-  const access = await getBillingAccess(user);
-  if (!CLOSE_ROLES.includes(user.role) || !access.branches.some((b) => b.id === d.branchId)) return { ok: false, error: "Bạn không chốt ca được ở chi nhánh này." };
-  if (d.leftInDrawer > d.countedCash) return { ok: false, error: FORM_ERROR, fieldErrors: { leftInDrawer: "Không thể để lại nhiều hơn số đếm được" } };
+  const bad = await closeError(d);
+  if (bad) return bad;
 
   try {
     const diff = await prisma.$transaction(async (tx) => {
       await lockBranch(tx, d.branchId);
-      const last = await tx.cashClose.findFirst({ where: { branchId: d.branchId }, orderBy: { closedAt: "desc" }, select: { leftInDrawer: true } });
-      const openingCash = last?.leftInDrawer ?? d.openingCash;
-      const open = { branchId: d.branchId, cashCloseId: null, status: "PAID" as const };
-      const owed = { branchId: d.branchId, status: "PAID" as const, tip: { gt: 0 }, tipCloseId: null, tipUserId: { in: d.tipUserIds } };
-      const [count, cash, tips] = [
-        await tx.bill.count({ where: open }),
-        await tx.bill.aggregate({ where: { ...open, paymentMethod: "CASH" }, _sum: { total: true } }),
-        await tx.bill.aggregate({ where: owed, _sum: { tip: true } }),
-      ];
-      const cashIn = cash._sum.total ?? 0;
-      const tipPaid = tips._sum.tip ?? 0;
-      const expectedCash = openingCash + cashIn - tipPaid - d.expense;
-      if (!count && !tipPaid && !d.expense) throw new UserError("Chưa có phiếu nào từ lần chốt trước.");
-      if (expectedCash !== d.expectedCash) throw new UserError("Vừa có phiếu mới hoặc phiếu bị hủy. Tải lại trang rồi đếm lại.");
-      if (expectedCash < 0) throw new UserError("Quầy không đủ tiền mặt để trả hết tip. Bỏ chọn bớt, phần còn lại trả lần sau.");
+      const { open, owed, openingCash, cashIn, tipPaid, expectedCash } = await drawerOf(tx, d);
+      const attempts = { branchId: d.branchId, closeId: null };
+      const checked = await tx.cashCount.findFirst({ where: { ...attempts, userId: user.id, counted: d.countedCash, expected: expectedCash } });
+      if (expectedCash !== d.expectedCash || !checked) throw new UserError("Vừa có phiếu mới hoặc phiếu bị hủy. Bấm Đếm lại rồi kiểm tra lần nữa.");
       if (d.countedCash !== expectedCash && !d.note) throw new UserError("Tiền đếm được bị lệch. Ghi lý do vào ô ghi chú.");
       if (d.expense > 0 && !d.note) throw new UserError("Ghi rõ khoản chi khác vào ô ghi chú.");
       const close = await tx.cashClose.create({
@@ -360,6 +437,7 @@ export async function closeCash(input: CloseInput): Promise<ActionResult> {
       });
       await tx.bill.updateMany({ where: owed, data: { tipCloseId: close.id } });
       await tx.bill.updateMany({ where: open, data: { cashCloseId: close.id } });
+      await tx.cashCount.updateMany({ where: attempts, data: { closeId: close.id } });
       return d.countedCash - expectedCash;
     });
     revalidatePath("/", "layout");

@@ -40,6 +40,10 @@ export type BillRow = {
   cancelledBy: string | null;
   cancelReason: string | null;
   canCancel: boolean;
+  /** Được báo phiếu sai để Quản lý hủy */
+  canAsk: boolean;
+  /** Lần báo sai gần nhất; refused = null là đang chờ */
+  ask: { by: string; reason: string; refused: string | null } | null;
   overtime: OvertimeStatus | null;
   overtimeNote: string | null;
   /** Hoa hồng của chính người xem ở phiếu này; null = không có phần */

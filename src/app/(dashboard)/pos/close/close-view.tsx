@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+import Link from "next/link";
+import { AlertCircle, Calculator, CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FormField } from "@/components/ui/form-field";
@@ -9,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { formatDateTime, vnd } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { closeCash } from "../actions";
+import { checkCash, closeCash, type CountResult } from "../actions";
 
 type CloseRow = {
   id: string;
@@ -22,13 +23,14 @@ type CloseRow = {
   countedCash: number;
   leftInDrawer: number;
   note: string | null;
+  /** Chênh lệch của những lần đếm trước đó */
+  earlier: number[];
 };
 type FormProps = {
   branchId: string;
   openingCash: number | null; // null = chưa chốt lần nào, phải tự nhập
   billCount: number;
-  cashIn: number;
-  transferIn: number;
+  wrong: { id: string; code: string; href: string }[];
   tips: { userId: string; name: string; amount: number }[];
 };
 
@@ -58,6 +60,7 @@ export function CloseView({ header, closes, ...form }: FormProps & { header: Rea
                     <p className="text-xs text-muted-foreground tabular-nums">
                       {[`Thu tiền mặt ${vnd.format(c.cashIn)}`, c.tipPaid && `trả tip ${vnd.format(c.tipPaid)}`, c.expense && `chi khác ${vnd.format(c.expense)}`].filter(Boolean).join(", ")}
                     </p>
+                    {c.earlier.length > 0 && <p className="text-xs text-amber-800 tabular-nums">Đếm lại, trước đó {c.earlier.map(gapText).join(", ")}</p>}
                     {c.note && <p className="text-xs">Ghi chú: {c.note}</p>}
                   </li>
                 );
@@ -70,6 +73,8 @@ export function CloseView({ header, closes, ...form }: FormProps & { header: Rea
   );
 }
 
+const gapText = (d: number) => `${d > 0 ? "thừa" : "thiếu"} ${vnd.format(Math.abs(d))}`;
+
 function Diff({ value }: { value: number }) {
   return (
     <span className={cn("rounded-full px-2.5 py-1 text-xs font-medium tabular-nums", value === 0 ? "bg-emerald-100 text-emerald-900" : "bg-red-100 text-red-900")}>
@@ -78,7 +83,7 @@ function Diff({ value }: { value: number }) {
   );
 }
 
-function CloseForm({ branchId, openingCash, billCount, cashIn, transferIn, tips }: FormProps) {
+function CloseForm({ branchId, openingCash, billCount, wrong, tips }: FormProps) {
   const [opening, setOpening] = useState<number | null>(openingCash);
   const [paid, setPaid] = useState(() => new Set(tips.map((t) => t.userId)));
   const [expense, setExpense] = useState<number | null>(null);
@@ -89,28 +94,29 @@ function CloseForm({ branchId, openingCash, billCount, cashIn, transferIn, tips 
   const [serverError, setServerError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const tipPaid = tips.filter((t) => paid.has(t.userId)).reduce((n, t) => n + t.amount, 0);
-  const expected = (opening ?? 0) + cashIn - tipPaid - (expense ?? 0);
+  const [result, setResult] = useState<Extract<CountResult, { ok: true }> | null>(null); // có rồi thì khóa các ô, muốn sửa phải Đếm lại
   const nothing = billCount === 0 && tips.length === 0 && !expense;
+  const locked = !!result;
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setErrors({});
     setServerError(null);
     startTransition(async () => {
-      const r = await closeCash({
+      const count = {
         branchId,
         openingCash: opening as number, // ô trống = null, server báo lỗi
         expense: expense ?? 0,
         countedCash: counted as number,
         leftInDrawer: left as number,
-        note,
         tipUserIds: [...paid],
-        expectedCash: expected,
-      });
-      if (r.ok) return; // trang tự tải lại: các ô về trống, lần chốt hiện bên cạnh
-      setServerError(r.error);
-      setErrors(r.fieldErrors ?? {});
+      };
+      const r = result ? await closeCash({ ...count, note, expectedCash: result.expectedCash }) : await checkCash(count);
+      if (!r.ok) {
+        setServerError(r.error);
+        setErrors(r.fieldErrors ?? {});
+      } else if ("expectedCash" in r) setResult(r);
+      // Chốt xong trang tự tải lại: các ô về trống, lần chốt hiện bên cạnh
     });
   }
 
@@ -119,13 +125,21 @@ function CloseForm({ branchId, openingCash, billCount, cashIn, transferIn, tips 
       <form onSubmit={submit} noValidate className="space-y-4 p-4">
         <div>
           <h2 className="font-semibold">Đếm tiền chốt ca</h2>
-          <p className="text-sm text-muted-foreground tabular-nums">
-            {billCount} phiếu từ lần chốt trước. Chuyển khoản {vnd.format(transferIn)}, đối chiếu với sao kê ngân hàng.
-          </p>
+          <p className="text-sm text-muted-foreground tabular-nums">{billCount} phiếu từ lần chốt trước. Đếm tiền trong quầy và nhập trước, web sẽ cho biết khớp hay lệch.</p>
         </div>
+        {wrong.length > 0 && (
+          <div role="alert" className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            <p>Còn phiếu báo sai chờ quản lý xử lý. Xử lý xong mới chốt ca được:</p>
+            {wrong.map((b) => (
+              <Link key={b.id} href={b.href} className="mr-3 inline-block font-medium underline underline-offset-4">
+                {b.code}
+              </Link>
+            ))}
+          </div>
+        )}
 
         <FormField label="Tiền để sẵn ở quầy đầu ca" htmlFor="opening" error={errors.openingCash} hint={openingCash === null ? "Lần đầu nhập tay. Từ lần sau web lấy số để lại của lần chốt trước." : "Số để lại từ lần chốt trước."}>
-          <NumberInput id="opening" value={opening} onChange={setOpening} disabled={openingCash !== null} suffix="đ" aria-invalid={!!errors.openingCash} />
+          <NumberInput id="opening" value={opening} onChange={setOpening} disabled={locked || openingCash !== null} suffix="đ" aria-invalid={!!errors.openingCash} />
         </FormField>
 
         {tips.length > 0 && (
@@ -136,6 +150,7 @@ function CloseForm({ branchId, openingCash, billCount, cashIn, transferIn, tips 
                 <label key={t.userId} className="flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm">
                   <input
                     type="checkbox"
+                    disabled={locked}
                     checked={paid.has(t.userId)}
                     onChange={(e) => {
                       const next = new Set(paid);
@@ -155,33 +170,41 @@ function CloseForm({ branchId, openingCash, billCount, cashIn, transferIn, tips 
         )}
 
         <FormField label="Chi khác từ quầy" htmlFor="expense" error={errors.expense} hint="Mua đồ dùng, nước uống… Ghi rõ vào ghi chú.">
-          <NumberInput id="expense" value={expense} onChange={setExpense} placeholder="0" suffix="đ" aria-invalid={!!errors.expense} />
+          <NumberInput id="expense" value={expense} onChange={setExpense} disabled={locked} placeholder="0" suffix="đ" aria-invalid={!!errors.expense} />
         </FormField>
-
-        <dl className="space-y-1 rounded-lg bg-muted p-3 text-sm tabular-nums">
-          <Line label="Đầu ca" value={vnd.format(opening ?? 0)} />
-          <Line label="Thu tiền mặt" value={`+${vnd.format(cashIn)}`} />
-          {tipPaid > 0 && <Line label="Trả tip" value={`-${vnd.format(tipPaid)}`} />}
-          {!!expense && <Line label="Chi khác" value={`-${vnd.format(expense)}`} />}
-          <div className="flex justify-between border-t pt-1 text-base font-semibold">
-            <dt>Quầy phải có</dt>
-            <dd>{vnd.format(expected)}</dd>
-          </div>
-        </dl>
 
         <div className="grid grid-cols-2 gap-3">
           <FormField label="Đếm được" htmlFor="counted" error={errors.countedCash}>
-            <NumberInput id="counted" value={counted} onChange={setCounted} suffix="đ" aria-invalid={!!errors.countedCash} />
+            <NumberInput id="counted" value={counted} onChange={setCounted} disabled={locked} suffix="đ" aria-invalid={!!errors.countedCash} />
           </FormField>
           <FormField label="Để lại cho ca sau" htmlFor="left" error={errors.leftInDrawer}>
-            <NumberInput id="left" value={left} onChange={setLeft} suffix="đ" aria-invalid={!!errors.leftInDrawer} />
+            <NumberInput id="left" value={left} onChange={setLeft} disabled={locked} suffix="đ" aria-invalid={!!errors.leftInDrawer} />
           </FormField>
         </div>
-        {counted !== null && (
-          <div className="flex items-center gap-2 text-sm">
-            <Diff value={counted - expected} />
-            {left !== null && left <= counted && <span className="tabular-nums">Mang về {vnd.format(counted - left)}</span>}
-          </div>
+        {result && counted !== null && left !== null && (
+          <>
+            <dl role="status" className="space-y-1 rounded-lg bg-muted p-3 text-sm tabular-nums">
+              <Line label="Đầu ca" value={vnd.format(result.openingCash)} />
+              <Line label="Thu tiền mặt" value={`+${vnd.format(result.cashIn)}`} />
+              {result.tipPaid > 0 && <Line label="Trả tip" value={`-${vnd.format(result.tipPaid)}`} />}
+              {result.expense > 0 && <Line label="Chi khác" value={`-${vnd.format(result.expense)}`} />}
+              <div className="flex justify-between border-t pt-1 text-base font-semibold">
+                <dt>Quầy phải có</dt>
+                <dd>{vnd.format(result.expectedCash)}</dd>
+              </div>
+              <div className="flex items-center justify-between text-base font-semibold">
+                <dt>Bạn đếm được</dt>
+                <dd>{vnd.format(counted)}</dd>
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <dt className="text-muted-foreground">Mang về {vnd.format(counted - left)}</dt>
+                <dd>
+                  <Diff value={counted - result.expectedCash} />
+                </dd>
+              </div>
+            </dl>
+            <p className="text-sm text-muted-foreground tabular-nums">Chuyển khoản {vnd.format(result.transferIn)}, đối chiếu với sao kê ngân hàng.</p>
+          </>
         )}
         <FormField label="Ghi chú" htmlFor="note" error={errors.note}>
           <Input id="note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Bắt buộc khi tiền lệch hoặc có chi khác" className="h-9" />
@@ -192,10 +215,28 @@ function CloseForm({ branchId, openingCash, billCount, cashIn, transferIn, tips 
             <AlertCircle className="mt-0.5 size-4 shrink-0" /> {serverError}
           </p>
         )}
-        <Button type="submit" className="h-11 w-full" disabled={pending || nothing}>
-          {pending ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
-          {pending ? "Đang lưu…" : nothing ? "Chưa có phiếu để chốt" : "Chốt ca"}
-        </Button>
+        <div className="flex gap-2">
+          {result && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              disabled={pending}
+              onClick={() => {
+                setResult(null);
+                setCounted(null);
+                setServerError(null);
+              }}
+            >
+              Đếm lại
+            </Button>
+          )}
+          <Button type="submit" className="h-11 flex-1" disabled={pending || nothing || wrong.length > 0}>
+            {pending ? <Loader2 className="size-4 animate-spin" /> : result ? <CheckCircle2 className="size-4" /> : <Calculator className="size-4" />}
+            {pending ? "Đang xử lý…" : nothing ? "Chưa có phiếu để chốt" : result ? "Chốt ca" : "Kiểm tra"}
+          </Button>
+        </div>
+        {!nothing && !result && <p className="text-xs text-muted-foreground">Mỗi lần bấm Kiểm tra đều được lưu lại, nên đếm kỹ trước khi bấm.</p>}
       </form>
     </Card>
   );

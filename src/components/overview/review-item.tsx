@@ -6,6 +6,7 @@ import { shortBranch } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 
 export function ReviewRow({ item: i, showNew }: { item: ReviewItem; showNew?: boolean }) {
+  const gap = i.kind === "GAP" || i.kind === "RECOUNT";
   return (
     <Link href={i.href} className="flex items-center gap-3 px-4 py-3 hover:bg-muted/50">
       <span className="min-w-0 flex-1">
@@ -23,7 +24,7 @@ export function ReviewRow({ item: i, showNew }: { item: ReviewItem; showNew?: bo
           {shortBranch(i.branch)}, {i.when}
         </span>
       </span>
-      <span className={cn("shrink-0 font-semibold tabular-nums", i.kind === "GAP" && i.amount < 0 && "text-red-700")}>{i.kind === "GAP" && i.amount > 0 ? "+" : ""}{vnd.format(i.amount)}</span>
+      <span className={cn("shrink-0 font-semibold tabular-nums", gap && i.amount < 0 && "text-red-700")}>{gap && i.amount > 0 ? "+" : ""}{vnd.format(i.amount)}</span>
       <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
     </Link>
   );

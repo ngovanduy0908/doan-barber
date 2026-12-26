@@ -1,7 +1,7 @@
 import "server-only";
 // Việc về tiền Admin nên xem lại: phiếu bị hủy, giảm giá nhiều, chốt ca lệch tiền, tiền chi từ quầy
 import { prisma } from "@/lib/prisma";
-import { billCode, PAYMENT_LABEL } from "@/lib/billing";
+import { billCode, earlierGaps, PAYMENT_LABEL } from "@/lib/billing";
 import { fromDb } from "@/lib/dates";
 import { formatDateTime, vnd } from "@/lib/format";
 import { BIG_DISCOUNT, type ReviewItem } from "@/lib/review-types";
@@ -15,10 +15,10 @@ export async function getReview(viewerId: string, seenAt: Date | null, at: { gt?
   const [cancelled, discounted, closes] = await Promise.all([
     prisma.bill.findMany({
       where: { status: "CANCELLED", cancelledAt: at },
-      include: { branch, createdBy: name, cancelledBy: name, reopenedTicket: { select: { bill: { select: { status: true, total: true } } } } },
+      include: { branch, createdBy: name, cancelledBy: name, cancelAskedBy: name, reopenedTicket: { select: { bill: { select: { status: true, total: true } } } } },
     }),
     prisma.bill.findMany({ where: { status: "PAID", discount: { gt: 0 }, createdAt: at }, include: { branch, createdBy: name } }),
-    prisma.cashClose.findMany({ where: { closedAt: at, OR: [{ expense: { gt: 0 } }, { NOT: { countedCash: { equals: prisma.cashClose.fields.expectedCash } } }] }, include: { branch, closedBy: name } }),
+    prisma.cashClose.findMany({ where: { closedAt: at, OR: [{ expense: { gt: 0 } }, { counts: { some: { NOT: { counted: { equals: prisma.cashCount.fields.expected } } } } }, { NOT: { countedCash: { equals: prisma.cashClose.fields.expectedCash } } }] }, include: { branch, closedBy: name, counts: { orderBy: { at: "asc" }, select: { counted: true, expected: true } } } }),
   ]);
   const base = (when: Date, who: { id: string; fullName: string }, b: { id: string; name: string }) => ({
     at: when.toISOString(),
@@ -29,6 +29,11 @@ export async function getReview(viewerId: string, seenAt: Date | null, at: { gt?
     // Việc do chính mình làm thì không cần báo mình
     fresh: who.id !== viewerId && (!seenAt || when > seenAt),
   });
+
+  const before = (counts: { counted: number; expected: number }[]) => {
+    const gaps = earlierGaps(counts);
+    return gaps.length ? [`Đếm lại, trước đó ${gaps.map((g) => `${g > 0 ? "thừa" : "thiếu"} ${vnd.format(Math.abs(g))}`).join(", ")}`] : [];
+  };
 
   const items: ReviewItem[] = [
     ...cancelled.map((b): ReviewItem => {
@@ -46,6 +51,7 @@ export async function getReview(viewerId: string, seenAt: Date | null, at: { gt?
         detail: [
           PAYMENT_LABEL[b.paymentMethod],
           self ? `hủy sau khi lên phiếu ${minutes < 120 ? `${minutes} phút` : `${Math.round(minutes / 60)} giờ`}` : `${b.createdBy.fullName} lên phiếu`,
+          ...(b.cancelAskedBy ? [`${b.cancelAskedBy.fullName} báo sai: ${b.cancelAskReason}`] : []),
           again === null ? "chưa thấy lên phiếu lại" : `đã lên phiếu lại ${vnd.format(again)}`,
         ].join(", "),
         flag: self && (again === null || again < b.total) ? "Tự thu tiền, tự hủy" : null,
@@ -77,11 +83,25 @@ export async function getReview(viewerId: string, seenAt: Date | null, at: { gt?
         title: diff < 0 ? "Chốt ca thiếu tiền" : "Chốt ca thừa tiền",
         amount: diff,
         reason: c.note,
-        detail: `Đếm được ${vnd.format(c.countedCash)}, phải có ${vnd.format(c.expectedCash)}`,
+        detail: [`Đếm được ${vnd.format(c.countedCash)}, phải có ${vnd.format(c.expectedCash)}`, ...before(c.counts)].join(". "),
         flag: null,
         href: `/pos/close?branch=${c.branchId}`,
       };
     }),
+    // Chốt khớp nhưng trước đó có lần đếm lệch: có thể đếm nhầm, cũng có thể sửa số cho khớp
+    ...closes
+      .filter((c) => c.countedCash === c.expectedCash && earlierGaps(c.counts).length > 0)
+      .map((c): ReviewItem => ({
+        ...base(c.closedAt, c.closedBy, c.branch),
+        id: `${c.id}-recount`,
+        kind: "RECOUNT",
+        title: "Đếm lại mới khớp tiền",
+        amount: earlierGaps(c.counts)[0],
+        reason: c.note,
+        detail: before(c.counts)[0],
+        flag: null,
+        href: `/pos/close?branch=${c.branchId}`,
+      })),
     ...closes
       .filter((c) => c.expense > 0)
       .map((c): ReviewItem => ({

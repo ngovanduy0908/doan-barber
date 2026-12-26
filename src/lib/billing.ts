@@ -53,3 +53,6 @@ export const billCode = (businessDate: string, number: number) => `${businessDat
 
 /** Nội dung chuyển khoản: ngắn, không dấu, dò được với sao kê */
 export const transferRefOf = (clientKey: string) => `DOANBARBER ${clientKey.replaceAll("-", "").slice(0, 8).toUpperCase()}`;
+
+/** Các lần đếm trước lần chốt mà bị lệch, theo thứ tự (âm là thiếu). Lần cuối là lần đã chốt nên không tính */
+export const earlierGaps = (counts: { counted: number; expected: number }[]) => counts.slice(0, -1).map((c) => c.counted - c.expected).filter((d) => d !== 0);

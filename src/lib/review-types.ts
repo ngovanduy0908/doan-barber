@@ -3,7 +3,7 @@ export const BIG_DISCOUNT = { percent: 20, amount: 100_000 };
 
 export type ReviewItem = {
   id: string;
-  kind: "CANCEL" | "DISCOUNT" | "GAP" | "EXPENSE";
+  kind: "CANCEL" | "DISCOUNT" | "GAP" | "RECOUNT" | "EXPENSE";
   title: string;
   /** Lệch quầy: âm là thiếu */
   amount: number;
