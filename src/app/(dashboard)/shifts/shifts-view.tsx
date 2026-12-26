@@ -21,6 +21,7 @@ import type { BranchInfo, StaffWeek } from "./types";
 const ALL = "all";
 type Panel = { kind: "rules" } | { kind: "day"; staff: StaffWeek; index: number } | null;
 type Props = {
+  initialQuery: string;
   staff: StaffWeek[];
   branches: BranchInfo[];
   dates: string[];
@@ -33,14 +34,15 @@ type Props = {
 
 const worksAt = (p: DayPlan, branchId: string) => p.kind === "WORK" && p.branchId === branchId;
 
-export function ShiftsView({ staff, branches, dates, today, month, rules, isAdmin, ownBranchId }: Props) {
-  const [q, setQ] = useState("");
+export function ShiftsView({ initialQuery, staff, branches, dates, today, month, rules, isAdmin, ownBranchId }: Props) {
+  const [q, setQ] = useState(initialQuery);
   const [branch, setBranch] = useState(ALL);
   const [day, setDay] = useState(() => Math.max(0, dates.indexOf(today))); // ngày đang xem trên điện thoại
   const [panel, setPanel] = useState<Panel>(null);
   const [notice, setNotice] = useState<Notice>(null);
 
   const nameOf = (id: string) => shortBranch(branches.find((b) => b.id === id)?.name ?? "");
+  const keepQuery = q.trim() && `&q=${encodeURIComponent(q.trim())}`; // sang tuần khác vẫn giữ người đang tìm
   const match = (s: StaffWeek) => plainText(s.name).includes(plainText(q.trim()));
 
   // Mỗi chi nhánh: người của chi nhánh, rồi người được điều động tới trong tuần
@@ -125,13 +127,13 @@ export function ShiftsView({ staff, branches, dates, today, month, rules, isAdmi
       <Card className="gap-0 overflow-hidden p-0 fit:min-h-104 fit:flex-1">
         <div className="flex shrink-0 flex-col gap-3 border-b p-3 sm:p-4 lg:flex-row lg:items-center">
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="icon" className="size-9" aria-label="Tuần trước" nativeButton={false} render={<Link href={`/shifts?week=${addDays(dates[0], -7)}`} />}>
+            <Button variant="outline" size="icon" className="size-9" aria-label="Tuần trước" nativeButton={false} render={<Link href={`/shifts?week=${addDays(dates[0], -7)}${keepQuery}`} />}>
               <ChevronLeft className="size-4" />
             </Button>
             <p className="min-w-32 flex-1 text-center font-medium tabular-nums">
               {dayMonth(dates[0])} – {dayMonth(dates[6])}/{dates[6].slice(0, 4)}
             </p>
-            <Button variant="outline" size="icon" className="size-9" aria-label="Tuần sau" nativeButton={false} render={<Link href={`/shifts?week=${addDays(dates[0], 7)}`} />}>
+            <Button variant="outline" size="icon" className="size-9" aria-label="Tuần sau" nativeButton={false} render={<Link href={`/shifts?week=${addDays(dates[0], 7)}${keepQuery}`} />}>
               <ChevronRight className="size-4" />
             </Button>
             {todayIndex < 0 && (

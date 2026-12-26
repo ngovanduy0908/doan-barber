@@ -125,34 +125,35 @@ model User {
   homeBranchId String?
   homeBranch   Branch? @relation("HomeBranch", fields: [homeBranchId], references: [id])
 
-  shifts              WorkShift[]     @relation("ShiftStaff")
-  createdShifts       WorkShift[]     @relation("ShiftCreatedBy")
+  shifts              WorkShift[]      @relation("ShiftStaff")
+  createdShifts       WorkShift[]      @relation("ShiftCreatedBy")
   stockMovements      StockMovement[]
-  daysOff             DayOff[]        @relation("DayOffStaff")
-  createdDaysOff      DayOff[]        @relation("DayOffCreatedBy")
-  leaveRequests       LeaveRequest[]  @relation("LeaveStaff")
-  decidedLeaves       LeaveRequest[]  @relation("LeaveDecidedBy")
-  createdBills        Bill[]          @relation("BillCreatedBy")
-  cancelledBills      Bill[]          @relation("BillCancelledBy")
-  askedCancels        Bill[]          @relation("BillCancelAskedBy")
-  refusedCancels      Bill[]          @relation("BillCancelRefusedBy")
+  daysOff             DayOff[]         @relation("DayOffStaff")
+  createdDaysOff      DayOff[]         @relation("DayOffCreatedBy")
+  cancelledTransfers  TransferCancel[]
+  leaveRequests       LeaveRequest[]   @relation("LeaveStaff")
+  decidedLeaves       LeaveRequest[]   @relation("LeaveDecidedBy")
+  createdBills        Bill[]           @relation("BillCreatedBy")
+  cancelledBills      Bill[]           @relation("BillCancelledBy")
+  askedCancels        Bill[]           @relation("BillCancelAskedBy")
+  refusedCancels      Bill[]           @relation("BillCancelRefusedBy")
   cashCounts          CashCount[]
-  overtimeDecisions   Bill[]          @relation("BillOvertimeBy")
-  tips                Bill[]          @relation("BillTipStaff")
+  overtimeDecisions   Bill[]           @relation("BillOvertimeBy")
+  tips                Bill[]           @relation("BillTipStaff")
   billWork            BillStaff[]
   cashCloses          CashClose[]
-  createdTickets      QueueTicket[]   @relation("TicketCreatedBy")
-  appointments        Appointment[]   @relation("AppointmentStaff")
-  createdAppointments Appointment[]   @relation("AppointmentCreatedBy")
-  wantedTickets       QueueTicket[]   @relation("TicketWantedStaff")
-  servedTickets       QueueTicket[]   @relation("TicketStaff")
+  createdTickets      QueueTicket[]    @relation("TicketCreatedBy")
+  appointments        Appointment[]    @relation("AppointmentStaff")
+  createdAppointments Appointment[]    @relation("AppointmentCreatedBy")
+  wantedTickets       QueueTicket[]    @relation("TicketWantedStaff")
+  servedTickets       QueueTicket[]    @relation("TicketStaff")
   pay                 StaffPay?
-  payEntries          PayEntry[]      @relation("PayEntryStaff")
-  createdEntries      PayEntry[]      @relation("PayEntryCreatedBy")
+  payEntries          PayEntry[]       @relation("PayEntryStaff")
+  createdEntries      PayEntry[]       @relation("PayEntryCreatedBy")
   payrollLocks        PayrollLock[]
   paySlips            PaySlip[]
-  attendances         Attendance[]    @relation("AttendanceStaff")
-  editedAttendances   Attendance[]    @relation("AttendanceEditedBy")
+  attendances         Attendance[]     @relation("AttendanceStaff")
+  editedAttendances   Attendance[]     @relation("AttendanceEditedBy")
 
   lastLoginAt      DateTime?
   // Chống dò mật khẩu: sai 5 lần liên tiếp thì khóa đăng nhập 15 phút
@@ -199,6 +200,18 @@ model WorkShift {
 
   @@unique([userId, workDate]) // mỗi ngày một người chỉ làm một nơi
   @@index([branchId, workDate])
+}
+
+// Ngày bị hủy điều động, chỉ để báo tin cho thợ. Dòng WorkShift đã xóa nên phải ghi riêng
+model TransferCancel {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workDate   DateTime @db.Date
+  branchName String // chi nhánh đã định điều tới
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, workDate])
 }
 
 enum DayOffType {

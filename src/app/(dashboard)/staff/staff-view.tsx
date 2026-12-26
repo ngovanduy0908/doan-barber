@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { motion } from "motion/react";
 import {
   AlertCircle,
@@ -464,9 +465,11 @@ function RowActions({
             <DropdownMenuItem onClick={() => onConfirm({ kind: "reset", staff })}>
               <KeyRound /> Đặt lại mật khẩu
             </DropdownMenuItem>
-            <DropdownMenuItem disabled>
-              <CalendarRange /> Xếp ca / điều động (sắp có)
-            </DropdownMenuItem>
+            {staff.isActive && (
+              <DropdownMenuItem render={<Link href={`/shifts?q=${encodeURIComponent(staff.fullName)}`} />}>
+                <CalendarRange /> {viewer.role === "ADMIN" ? "Xếp ca, điều động" : "Xếp ca"}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             {staff.isActive ? (
               <DropdownMenuItem variant="destructive" onClick={() => onConfirm({ kind: "lock", staff })}>

@@ -27,7 +27,7 @@ async function ShiftsData({ searchParams }: { searchParams: Search }) {
   await connection();
   const viewer = await requireRole(SHIFT_VIEW_ROLES);
   const isAdmin = canTransferStaff(viewer);
-  const { week } = await searchParams;
+  const { week, q } = await searchParams;
 
   const today = vnDate();
   const monday = mondayOf(isDate(week) ? week : today);
@@ -111,5 +111,5 @@ async function ShiftsData({ searchParams }: { searchParams: Search }) {
     ];
   });
 
-  return <ShiftsView key={monday} staff={staff} branches={branches} dates={dates} today={today} month={month} rules={rules} isAdmin={isAdmin} ownBranchId={isAdmin ? null : mine} />;
+  return <ShiftsView key={monday} initialQuery={typeof q === "string" ? q : ""} staff={staff} branches={branches} dates={dates} today={today} month={month} rules={rules} isAdmin={isAdmin} ownBranchId={isAdmin ? null : mine} />;
 }

@@ -84,7 +84,14 @@ export async function saveDays(input: DayInput): Promise<SaveDayResult> {
     if (d.mode === "OFF") return writeOff(tx, { userId: target.id, dates, type: d.type, note: d.note, actorId: actor.id, rules });
 
     await tx.dayOff.deleteMany({ where: { userId: target.id, offDate: range } });
+    const transfers = await tx.workShift.findMany({ where: { userId: target.id, workDate: range, branchId: { not: home } }, select: { workDate: true, branch: { select: { name: true } } } });
     await tx.workShift.deleteMany({ where: { userId: target.id, workDate: range } });
+    // Về lại chi nhánh gốc thì ghi để báo thợ. Điều sang nơi khác thì đã có tin điều động mới
+    if (d.branchId !== home) await tx.transferCancel.deleteMany({ where: { userId: target.id, workDate: range } });
+    else if (transfers.length) {
+      await tx.transferCancel.deleteMany({ where: { userId: target.id, workDate: { in: transfers.map((t) => t.workDate) } } });
+      await tx.transferCancel.createMany({ data: transfers.map((t) => ({ userId: target.id, workDate: t.workDate, branchName: t.branch.name })) });
+    }
     if (d.branchId !== home || d.start !== rules.workStart || d.end !== rules.workEnd || d.note) {
       await tx.workShift.createMany({
         data: dates.map((x) => ({

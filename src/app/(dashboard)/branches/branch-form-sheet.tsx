@@ -199,7 +199,7 @@ function BranchForm({
           {errors.openTime || errors.closeTime ? (
             <p className="text-xs text-destructive">{errors.openTime ?? errors.closeTime}</p>
           ) : (
-            <p className="text-xs text-muted-foreground">Dùng để xếp ca làm và nhận lịch hẹn.</p>
+            <p className="text-xs text-muted-foreground">Dùng để nhận lịch hẹn. Giờ làm của nhân viên đặt ở trang Ca làm & điều động.</p>
           )}
         </div>
 

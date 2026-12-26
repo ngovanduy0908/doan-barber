@@ -35,7 +35,7 @@ export async function getNews(user: CurrentUser): Promise<NewsItem[]> {
   // Việc do chính mình làm thì không cần báo
   const byOther = { NOT: { createdById: user.id } };
 
-  const [leaves, bills, shifts, off, approved, wrong] = await Promise.all([
+  const [leaves, bills, shifts, off, approved, wrong, cancelled] = await Promise.all([
     prisma.leaveRequest.findMany({ where: { userId: user.id, status: { in: ["APPROVED", "REJECTED"] }, decidedAt: after } }),
     prisma.bill.findMany({
       where: { status: "PAID", overtime: { in: ["APPROVED", "REJECTED"] }, overtimeAt: after, NOT: { overtimeById: user.id }, lines: { some: { staff: { some: { userId: user.id, overtimeRate: { not: null } } } } } },
@@ -49,6 +49,7 @@ export async function getNews(user: CurrentUser): Promise<NewsItem[]> {
       where: { cancelAskedById: user.id, OR: [{ status: "CANCELLED", cancelledAt: after, NOT: { cancelledById: user.id } }, { status: "PAID", cancelRefusedAt: after }] },
       select: { id: true, number: true, businessDate: true, status: true, cancelledAt: true, cancelRefusedAt: true, cancelRefusedNote: true },
     }),
+    prisma.transferCancel.findMany({ where: { userId: user.id, workDate: { gte: today }, createdAt: after } }),
   ]);
   const asked = new Set(approved.flatMap((r) => dateRange(fromDb(r.fromDate), fromDb(r.toDate))));
 
@@ -98,6 +99,14 @@ export async function getNews(user: CurrentUser): Promise<NewsItem[]> {
       title: s.away ? `Bạn làm ở ${s.branch} ${span(s.date, to)}` : `Đổi giờ làm ${span(s.date, to)}`,
       detail: [s.hours, s.note].filter(Boolean).join(", "),
       href: `/me`,
+      at,
+    })),
+    ...groupDays(cancelled.map((c) => ({ id: c.id, date: fromDb(c.workDate), at: c.createdAt, branch: shortBranch(c.branchName), same: c.branchName }))).map(({ first: c, to, at }) => ({
+      key: `transfer-cancel-${c.id}`,
+      tone: "info" as const,
+      title: `Không còn điều động sang ${c.branch} ${span(c.date, to)}`,
+      detail: user.homeBranch && `Bạn làm ở ${shortBranch(user.homeBranch.name)}`,
+      href: "/me",
       at,
     })),
     ...groupDays(off.filter((d) => !asked.has(fromDb(d.offDate))).map((d) => ({ id: d.id, date: fromDb(d.offDate), at: d.createdAt, label: DAY_OFF[d.type].label, note: d.note, same: [d.type, d.note].join("|") }))).map(({ first: d, to, at }) => ({

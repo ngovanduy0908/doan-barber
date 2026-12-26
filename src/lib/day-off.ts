@@ -111,6 +111,7 @@ export async function writeOff(tx: Tx, d: { userId: string; dates: string[]; typ
   const range = { gte: toDb(d.dates[0]), lte: toDb(d.dates[d.dates.length - 1]) };
   await tx.dayOff.deleteMany({ where: { userId: d.userId, offDate: range } });
   await tx.workShift.deleteMany({ where: { userId: d.userId, workDate: range } });
+  await tx.transferCancel.deleteMany({ where: { userId: d.userId, workDate: range } }); // tin xếp nghỉ thay cho tin hủy điều động
   // Đã nghỉ thì không còn là đi muộn
   await tx.payEntry.deleteMany({ where: { userId: d.userId, type: "LATE", date: range } });
   await tx.dayOff.createMany({ data: d.dates.map((x) => ({ userId: d.userId, offDate: toDb(x), type: d.type, note: d.note, createdById: d.actorId })) });
