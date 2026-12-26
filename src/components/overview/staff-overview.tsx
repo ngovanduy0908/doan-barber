@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { CheckIn } from "@/components/attendance/check-in";
+import { News } from "./news";
 import { Card } from "@/components/ui/card";
 import type { CurrentUser } from "@/lib/auth";
 import { toDb, vnDate } from "@/lib/dates";
@@ -35,6 +36,7 @@ export async function StaffOverview({ user }: { user: CurrentUser }) {
   return (
     <>
       <CheckIn userId={user.id} />
+      <News user={user} />
 
       <Card className="gap-0 overflow-hidden p-0">
         <div className="border-b px-4 py-3">

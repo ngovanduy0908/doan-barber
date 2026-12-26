@@ -7,8 +7,9 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { toDb, vnDate, vnTime } from "@/lib/dates";
 import { POSITION_LABEL } from "@/lib/labels";
-import { getQueueAccess, getRoster } from "@/lib/pos-access";
+import { getQueueAccess, getRoster, staffMayBill } from "@/lib/pos-access";
 import { canServe, canTakeNumber, runsQueue } from "@/lib/queue";
+import { getShopSetting } from "@/lib/shop-setting";
 import { Arrivals } from "../appointments/arrivals";
 import { getAppointments } from "../appointments/data";
 import { QueueView } from "./queue-view";
@@ -47,10 +48,11 @@ async function QueueData({ searchParams }: { searchParams: Search }) {
 
   const person = { select: { id: true, fullName: true } } as const;
   const today = vnDate();
-  const [roster, booked, tickets] = await Promise.all([
+  const [roster, booked, tickets, { afterHours }] = await Promise.all([
     getRoster(branch.id),
     getAppointments(user, branch.id, today).then((rows) => rows.filter((a) => a.status === "BOOKED")),
     prisma.queueTicket.findMany({ where: { branchId: branch.id, businessDate: toDb(today) }, orderBy: { number: "asc" }, include: { wantedStaff: person, staff: person, appointment: { select: { time: true } } } }),
+    getShopSetting(),
   ]);
 
   const desk = runsQueue(user);
@@ -84,7 +86,7 @@ async function QueueData({ searchParams }: { searchParams: Search }) {
       desk={desk}
       canTake={canTake}
       arrivals={booked.length > 0 && <Arrivals rows={booked} canAct={canTake} href={`/appointments?branch=${branch.id}`} />}
-      canBill={user.role !== "STAFF" || (branch.staffCanBill && !desk)}
+      canBill={user.role !== "STAFF" || (!desk && staffMayBill(branch, afterHours.from, now))}
       waiting={rowsOf("WAITING")}
       serving={serving}
       left={rowsOf("LEFT")}

@@ -11,6 +11,7 @@ import { DAY_OFF, shortBranch } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import { Attendance } from "./attendance";
 import { MoneyReview } from "./money-review";
+import { News } from "./news";
 import { getOverview, LONG_WAIT } from "./data";
 
 const GRID = "md:grid-cols-[minmax(0,1fr)_8rem_5rem_5rem_5rem_5rem_9rem]";
@@ -48,6 +49,7 @@ export async function ManagerOverview({ user }: { user: CurrentUser }) {
   return (
     <>
       {!isAdmin && <CheckIn userId={user.id} />}
+      {!isAdmin && <News user={user} />}
       <section className="space-y-2">
         <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {tiles.map((t) => (

@@ -156,6 +156,8 @@ model User {
   loginLockedUntil DateTime?
   // Admin đã xem các cảnh báo về tiền tới lúc này
   reviewedAt       DateTime?
+  // Nhân viên đã xem mục Tin mới ở Tổng quan tới lúc này
+  newsSeenAt       DateTime?
   // Tăng lên khi đặt lại / đổi mật khẩu hoặc khóa tài khoản -> mọi phiên đăng nhập cũ hết hiệu lực
   sessionVersion   Int       @default(0)
 

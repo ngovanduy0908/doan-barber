@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { CurrentUser } from "@/lib/auth";
 import { toDb, vnDate, vnTime } from "@/lib/dates";
 import { dayPlan } from "@/lib/schedule";
+import { getShopSetting } from "@/lib/shop-setting";
 import { getWorkRules } from "@/lib/work-rules";
 import type { Position, Role } from "@/generated/prisma/enums";
 
@@ -71,11 +72,16 @@ export async function getQueueAccess(user: CurrentUser): Promise<{ branches: { i
   return { branches: [branch], reason: null };
 }
 
-/** Các chi nhánh người này được lên phiếu hôm nay. Thợ thì chi nhánh phải bật "Thợ tự lên phiếu" */
+/** Thợ tự lên phiếu được khi chi nhánh bật công tắc, hoặc đã tới giờ tính ngoài giờ (thu ngân có thể đã về) */
+export const staffMayBill = (branch: { staffCanBill: boolean }, from: string, now = new Date()) => branch.staffCanBill || vnTime(now) >= from;
+
+/** Các chi nhánh người này được lên phiếu lúc này */
 export async function getBillingAccess(user: CurrentUser): Promise<Access> {
   const access = await getQueueAccess(user);
-  const blocked = user.role === "STAFF" && access.branches.find((b) => !b.staffCanBill);
-  return blocked ? { branches: [], reason: `${blocked.name} đang để thu ngân hoặc quản lý lên phiếu.` } : access;
+  if (user.role !== "STAFF" || !access.branches.length) return access;
+  const { from } = (await getShopSetting()).afterHours;
+  const blocked = access.branches.find((b) => !staffMayBill(b, from));
+  return blocked ? { branches: [], reason: `${blocked.name} đang để thu ngân hoặc quản lý lên phiếu. Từ ${from} bạn tự lên phiếu được.` } : access;
 }
 
 /** Lọc phiếu người này được xem. Thợ chỉ thấy phiếu mình lên hoặc mình có làm */
