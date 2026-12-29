@@ -45,3 +45,6 @@ next-env.d.ts
 
 # Email xem trước (chế độ chưa gửi thật)
 /.mail-preview/
+
+# Netlify
+.netlify

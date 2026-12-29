@@ -37,7 +37,8 @@ type Props = {
   arrivals: React.ReactNode;
 };
 
-const REFRESH_MS = 15_000;
+// 30 giây: đủ nhanh ở tiệm mà không tốn hết lượt chạy của gói miễn phí
+const REFRESH_MS = 30_000;
 
 export function QueueView({ branches, branchId, selfId, desk, canTake, canBill, waiting, serving, left, doneCount, averageWait, workers, arrivals }: Props) {
   const router = useRouter();
