@@ -114,6 +114,20 @@ Những lần sau chỉ cần `npm run db:start` rồi `npm run dev`.
 | `npm run db:studio` | Xem dữ liệu dạng bảng |
 | `npm run lint` | Kiểm tra code |
 
+## Đưa lên mạng
+
+Web chạy trên [Netlify](https://www.netlify.com) (nhánh `live`), database ở [Neon](https://neon.com). Cả hai dùng gói miễn phí.
+
+- Đẩy code lên `main` thì web trên mạng **chưa** đổi. Khi muốn cập nhật web thật:
+
+  ```bash
+  git push origin main:live
+  ```
+
+- Mỗi lần cập nhật tốn 15 trong 300 điểm miễn phí mỗi tháng của Netlify, nên gom vài thay đổi rồi hãy đưa lên.
+- Nếu có thay đổi cấu trúc database: chạy `npx prisma migrate deploy` với `DATABASE_URL` của Neon (loại kết nối thẳng, không phải `-pooler`) **trước** khi đẩy lên `live`.
+- Biến môi trường (`DATABASE_URL` loại `-pooler`, `SESSION_SECRET`, `APP_URL`, `MAIL_*`, `GMAIL_*`) đặt trong phần cài đặt của Netlify, không nằm trong code.
+
 ## Công nghệ
 
 | Phần | Dùng |
