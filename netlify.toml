@@ -5,3 +5,7 @@
 
 [build.environment]
   NODE_VERSION = "24"
+
+# Phần chạy Next.js trên Netlify. Phải khai báo, thiếu nó web chỉ báo "Page not found".
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
